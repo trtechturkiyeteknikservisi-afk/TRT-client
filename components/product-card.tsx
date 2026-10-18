@@ -15,6 +15,7 @@ export interface ProductItem {
   model?: string;
   brand: string;
   series?: string;
+  compatible_models?: string[];
   device_type?: string;
   category?: string;
   title?: string;
@@ -157,10 +158,12 @@ export function ProductCard({
             <div className="flex items-center gap-1.5 text-[10px] font-black text-muted-foreground uppercase">
               <BrandIcon brand={product.brand} size={13} />
               <span>{product.brand}</span>
-              {product.series && (
+              {(product.compatible_models?.length || product.series) && (
                 <>
                   <span>•</span>
-                  <span>{product.series}</span>
+                  <span className="min-w-0 truncate" title={product.compatible_models?.join(', ') || product.series}>
+                    {product.compatible_models?.join(', ') || product.series}
+                  </span>
                 </>
               )}
             </div>

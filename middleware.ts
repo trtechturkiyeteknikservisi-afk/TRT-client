@@ -44,7 +44,9 @@ export default function middleware(request: NextRequest) {
   // 1.5 Canonical Redirect: If request is under /tr or /ar and hits an internal unlocalized route
   // (e.g. /tr/services/phone -> /tr/hizmetler/telefon, /tr/services/playstation-tamiri -> /tr/hizmetler/playstation-tamiri)
   const locPrefixMatch = pathname.match(/^\/(ar|tr)(\/.*)?$/);
-  if (locPrefixMatch) {
+  // Localized rewrites re-enter middleware with this next-intl locale header.
+  // Redirecting their internal path back to the public path would loop forever.
+  if (locPrefixMatch && request.headers.get('x-next-intl-locale') !== locPrefixMatch[1]) {
     const loc = locPrefixMatch[1] as 'ar' | 'tr';
     const sub = (locPrefixMatch[2] || '').replace(/\/+$/, '') || '/';
     

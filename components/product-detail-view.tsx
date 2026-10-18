@@ -466,9 +466,6 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
                 <span className="text-3xl sm:text-4xl font-black text-[#E11D48] tracking-tight">
                   {formattedPrice}
                 </span>
-                <span className="text-xs font-bold text-muted-foreground">
-                  {locale === 'ar' ? '(شامل الضريبة والضمان الرسمي)' : '(KDV ve Resmi Garanti Dahil)'}
-                </span>
               </div>
             </div>
 

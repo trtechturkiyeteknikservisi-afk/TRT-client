@@ -13,6 +13,7 @@ import { useTheme } from 'next-themes';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Toaster } from 'react-hot-toast';
+import { adminLandingPath, adminPermissionForPath, hasAdminPermission } from '@/lib/admin-permissions';
 
 export default function AdminLayoutClient({
   children,
@@ -69,6 +70,20 @@ export default function AdminLayoutClient({
     router.replace(pathname, { locale: newLocale });
   };
 
+  const adminBase = '/trt-secure-panel-2026';
+  const currentPath = pathname.replace(/\/+$/, '') || '/';
+  const isLoginPage = currentPath === adminBase + '/login';
+  const isAdminPanelPath = currentPath === adminBase || currentPath.startsWith(adminBase + '/');
+  const isAdminLandingRoute = currentPath === adminBase || currentPath === adminBase + '/dashboard';
+  const requiredPagePermission = adminPermissionForPath(currentPath);
+  const canAccessCurrentPage = !isAdminPanelPath || isLoginPage || isAdminLandingRoute ||
+    (!!requiredPagePermission && hasAdminPermission(user, requiredPagePermission));
+
+  useEffect(() => {
+    if (!mounted || isLoginPage || !isAdminPanelPath || isAdminLandingRoute || !user || canAccessCurrentPage) return;
+    router.replace(adminLandingPath(user) || adminBase + '/login');
+  }, [mounted, isLoginPage, isAdminPanelPath, isAdminLandingRoute, user, canAccessCurrentPage, router]);
+
   const rawMenuItems = [
     { id: 'analytics', href: '/trt-secure-panel-2026/analytics', name: t('menu_analytics') || 'Analytics', icon: BarChart3, permission: 'VIEW_ANALYTICS' },
     { id: 'contacts', href: '/trt-secure-panel-2026/contacts', name: t('menu_contacts'), icon: MessageSquare, permission: 'MANAGE_CONTACTS' },
@@ -80,16 +95,13 @@ export default function AdminLayoutClient({
     { id: 'verification', href: '/trt-secure-panel-2026/verification', name: t('menu_verification') || 'Official Requests', icon: ShieldCheck, permission: 'MANAGE_VERIFICATIONS' },
     { id: 'policy-terms', href: '/trt-secure-panel-2026/policy-terms', name: t('menu_policy') || 'Policy & Terms', icon: BookOpen, permission: 'MANAGE_SETTINGS' },
     { id: 'services', href: '/trt-secure-panel-2026/services', name: t('menu_services') || 'Services', icon: Layers, permission: 'MANAGE_SETTINGS' },
-    { id: 'pricing', href: '/trt-secure-panel-2026/pricing', name: t('menu_pricing') || 'Ürünler ve Fiyatlar', icon: Wrench, permission: 'MANAGE_SETTINGS' },
+    { id: 'pricing', href: '/trt-secure-panel-2026/pricing', name: t('menu_pricing') || 'Ürünler ve Fiyatlar', icon: Wrench, permission: 'MANAGE_PRODUCTS' },
     { id: 'settings', href: '/trt-secure-panel-2026/settings', name: t('menu_settings'), icon: Settings, permission: 'MANAGE_SETTINGS' },
   ];
 
   const canManageUsers = user?.role === 'admin' || user?.permissions?.includes('*') || user?.permissions?.includes('MANAGE_USERS');
   
-  const menuItems = rawMenuItems.filter(item => {
-    if (user?.role === 'admin' || user?.permissions?.includes('*')) return true;
-    return user?.permissions?.includes(item.permission);
-  });
+  const menuItems = rawMenuItems.filter(item => hasAdminPermission(user, item.permission));
 
   if (canManageUsers) {
     const employeesItem = { id: 'employees', href: '/trt-secure-panel-2026/employees', name: t('menu_employees') || 'Employees', icon: UserIcon, permission: 'MANAGE_USERS' };
@@ -104,9 +116,12 @@ export default function AdminLayoutClient({
 
   if (!mounted) return null;
 
-  if (pathname.includes('/login')) {
+  if (isLoginPage) {
     return <>{children}</>;
   }
+  if (isAdminPanelPath && (!user || !canAccessCurrentPage)) return null;
+
+  const homeHref = adminLandingPath(user) || adminBase + '/login';
 
   return (
     <div className="h-screen bg-background flex flex-col lg:flex-row font-almarai overflow-hidden">
@@ -115,7 +130,7 @@ export default function AdminLayoutClient({
 
       {/* Mobile Header */}
       <header className="lg:hidden h-16 bg-card border-b border-border/50 flex items-center justify-between px-6 z-40 sticky top-0">
-        <Link href="/trt-secure-panel-2026/analytics" className="flex items-center gap-2">
+        <Link href={homeHref} className="flex items-center gap-2">
           <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center shadow-lg shadow-primary/20">
             <span className="text-primary-foreground font-black text-sm">T</span>
           </div>
@@ -147,7 +162,7 @@ export default function AdminLayoutClient({
       )}>
         <div className="p-6 border-b border-border/30">
           <div className="flex items-center justify-between lg:block">
-            <Link href="/trt-secure-panel-2026/analytics" className="flex items-center gap-3 group">
+            <Link href={homeHref} className="flex items-center gap-3 group">
               <div className="w-10 h-10 bg-primary rounded-md flex items-center justify-center shadow-lg shadow-primary/30 group-hover:rotate-6 transition-all duration-500">
                 <span className="text-primary-foreground font-black text-xl">T</span>
               </div>

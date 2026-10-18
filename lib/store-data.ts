@@ -9,6 +9,8 @@ export interface StoreProduct {
   item_type: 'cihaz' | 'yedek_parca' | 'aksesuar' | string;
   series?: string;
   model: string;
+  compatible_models?: string[];
+  catalog_search_text?: string;
   specs_tr: string;
   specs_en: string;
   specs_ar: string;
@@ -201,6 +203,9 @@ export const SPARE_PARTS_MENU = [
   { id: 'ekran', label_tr: 'Ekran', label_en: 'Screen', label_ar: 'شاشات' },
   { id: 'batarya', label_tr: 'Batarya', label_en: 'Battery', label_ar: 'بطاريات' },
   { id: 'sarj_soketi', label_tr: 'Şarj Soketi', label_en: 'Charging Port', label_ar: 'منافذ الشحن' },
+  { id: 'kasa', label_tr: 'Kasa', label_en: 'Housing', label_ar: 'هيكل الجهاز' },
+  { id: 'sim_yuvasi', label_tr: 'SIM Yuvası', label_en: 'SIM Tray', label_ar: 'بيت الشريحة' },
+  { id: 'on_cam', label_tr: 'Ön Cam', label_en: 'Front Glass', label_ar: 'الزجاج الأمامي' },
   { id: 'arka_kapak', label_tr: 'Arka Kapak', label_en: 'Back Cover', label_ar: 'الغطاء الخلفي' },
   { id: 'kamera', label_tr: 'Kamera', label_en: 'Camera', label_ar: 'كاميرات' },
   { id: 'hoparlor', label_tr: 'Hoparlör', label_en: 'Speaker', label_ar: 'مكبرات الصوت' },
@@ -208,7 +213,16 @@ export const SPARE_PARTS_MENU = [
   { id: 'yan_tuslar', label_tr: 'Yan Tuşlar', label_en: 'Side Buttons', label_ar: 'الأزرار الجانبية' },
   { id: 'flex', label_tr: 'Flex Kablolar', label_en: 'Flex Cables', label_ar: 'كابلات الفليكس' },
   { id: 'anakart', label_tr: 'Anakart Parçaları', label_en: 'Motherboard Parts', label_ar: 'قطع المذربورد' },
-  { id: 'diger', label_tr: 'Diğer Parçalar', label_en: 'Other Parts', label_ar: 'قطع أخرى' }
+  { id: 'diger', label_tr: 'Diğer Parçalar', label_en: 'Other Parts', label_ar: 'قطع أخرى' },
+  { id: 'ana_firca', label_tr: 'Ana Fırça', label_en: 'Main Brush', label_ar: 'الفرشاة الرئيسية' },
+  { id: 'yan_firca', label_tr: 'Yan Fırça', label_en: 'Side Brush', label_ar: 'الفرشاة الجانبية' },
+  { id: 'firca_kapagi', label_tr: 'Fırça Kapağı', label_en: 'Brush Cover', label_ar: 'غطاء الفرشاة' },
+  { id: 'filtre', label_tr: 'Filtre', label_en: 'Filter', label_ar: 'الفلاتر' },
+  { id: 'mop', label_tr: 'Mop Bezi ve Tablası', label_en: 'Mop Pad & Plate', label_ar: 'قماش وقاعدة المسح' },
+  { id: 'toz_torbasi', label_tr: 'Toz Torbası', label_en: 'Dust Bag', label_ar: 'كيس الغبار' },
+  { id: 'toz_haznesi', label_tr: 'Toz Haznesi', label_en: 'Dust Bin', label_ar: 'حاوية الغبار' },
+  { id: 'su_haznesi', label_tr: 'Su ve Toz Haznesi', label_en: 'Water & Dust Tank', label_ar: 'خزان الماء والغبار' },
+  { id: 'parca_seti', label_tr: 'Yedek Parça Seti', label_en: 'Spare Parts Kit', label_ar: 'طقم قطع غيار' }
 ];
 
 export const IPHONE_SERIES = [

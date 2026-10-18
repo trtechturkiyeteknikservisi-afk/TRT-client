@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 import { useRouter } from '@/i18n/routing';
 import toast from 'react-hot-toast';
 import dynamic from 'next/dynamic';
-import { STORE_CATEGORIES } from '@/lib/store-data';
+import { SPARE_PARTS_MENU, STORE_CATEGORIES } from '@/lib/store-data';
 
 const JoditEditor = dynamic(() => import('@/components/JoditEditor'), { ssr: false });
 
@@ -41,6 +41,8 @@ interface PricingItem {
   specs_en?: string;
   specs_ar?: string;
   series: string;
+  compatible_models?: string[];
+  catalog_part_type?: string;
   model_name: string;
   service_slug: string;
   service_name_tr: string;
@@ -615,19 +617,7 @@ export default function AdminPricingPage() {
     return item.category_name_tr || item.category_name_ar || slug;
   };
 
-  const defaultPartTypes = [
-    { slug: 'ekran', label_ar: 'شاشات (Ekran)', label_tr: 'Ekran', label_en: 'Screen' },
-    { slug: 'batarya', label_ar: 'بطاريات (Batarya)', label_tr: 'Batarya', label_en: 'Battery' },
-    { slug: 'sarj_soketi', label_ar: 'منفذ شحن (Şarj Soketi)', label_tr: 'Şarj Soketi', label_en: 'Charging Port' },
-    { slug: 'arka_kapak', label_ar: 'غطاء خلفي (Arka Kapak)', label_tr: 'Arka Kapak', label_en: 'Back Cover' },
-    { slug: 'kamera', label_ar: 'كاميرات (Kamera)', label_tr: 'Kamera', label_en: 'Camera' },
-    { slug: 'hoparlor', label_ar: 'سبيكر ومكبر صوت (Hoparlör)', label_tr: 'Hoparlör', label_en: 'Speaker' },
-    { slug: 'mikrofon', label_ar: 'ميكروفون (Mikrofon)', label_tr: 'Mikrofon', label_en: 'Microphone' },
-    { slug: 'yan_tuslar', label_ar: 'أزرار جانبية (Yan Tuşlar)', label_tr: 'Yan Tuşlar', label_en: 'Side Buttons' },
-    { slug: 'flex', label_ar: 'كابلات فليكس (Flex Kablolar)', label_tr: 'Flex Kablolar', label_en: 'Flex Cable' },
-    { slug: 'anakart', label_ar: 'قطع مذربورد (Anakart)', label_tr: 'Anakart Parçaları', label_en: 'Motherboard' },
-    { slug: 'diger', label_ar: 'قطع أخرى (Diğer)', label_tr: 'Diğer Parçalar', label_en: 'Other' },
-  ];
+  const defaultPartTypes = SPARE_PARTS_MENU.map(part => ({ ...part, slug: part.id }));
 
   const availablePartTypes = useMemo(() => {
     const map = new Map<string, { slug: string; label: string }>();
@@ -746,7 +736,7 @@ export default function AdminPricingPage() {
       });
     }
 
-    const partType = (item.part_type || '').trim();
+    const partType = (item.catalog_part_type || item.part_type || '').trim();
     const isStandardPart = defaultPartTypes.some(p => p.slug.toLowerCase() === partType.toLowerCase());
     setIsCustomPartType(!isStandardPart && Boolean(partType));
 
@@ -758,7 +748,7 @@ export default function AdminPricingPage() {
       brand: item.brand,
       device_type: item.device_type || 'phone',
       item_type: item.item_type || 'yedek_parca',
-      part_type: item.part_type || 'ekran',
+      part_type: item.catalog_part_type || item.part_type || 'ekran',
       specs_tr: item.specs_tr || '',
       specs_en: item.specs_en || '',
       specs_ar: item.specs_ar || '',
@@ -768,7 +758,7 @@ export default function AdminPricingPage() {
       category_name_tr: item.category_name_tr || '',
       category_name_en: item.category_name_en || '',
       category_name_ar: item.category_name_ar || '',
-      series: item.series,
+      series: item.compatible_models ? item.compatible_models.join(', ') : item.series,
       model_name: item.model_name,
       service_slug: item.service_slug,
       service_name_tr: item.service_name_tr,
@@ -926,8 +916,8 @@ export default function AdminPricingPage() {
     const trName = (form.service_name_tr || '').trim() || modelName;
     const enName = (form.service_name_en || '').trim() || modelName;
 
-    // Series auto-fallback
-    const seriesName = (form.series || '').trim() || `${brandName} ${modelName}`;
+    // Keep device compatibility separate from the product's display name.
+    const seriesName = (form.series || '').trim();
 
     // Category resolution from availableBranches (categoryCards)
     let branchSlug = form.device_type || 'telefon';
@@ -2406,7 +2396,7 @@ export default function AdminPricingPage() {
                   {/* Product Name */}
                   <div className="space-y-1.5">
                     <label className="text-xs font-black text-foreground block">
-                      {locale === 'ar' ? 'اسم المنتج أو الموديل *' : d.label_model}
+                      {locale === 'ar' ? 'اسم المنتج *' : locale === 'en' ? 'Product name *' : 'Ürün adı *'}
                     </label>
                     <input
                       value={form.model_name}
@@ -2490,7 +2480,32 @@ export default function AdminPricingPage() {
                     </div>
                   </div>
 
-                  {/* Pricing & Duration Grid */}
+                  {/* Device compatibility is separate from the product name. */}
+                  <div className="rounded-lg border border-primary/20 bg-primary/5 p-4">
+                    <label htmlFor="compatible-device-models" className="mb-2 block text-xs font-black text-foreground">
+                      {locale === 'ar' ? 'موديلات الأجهزة المتوافقة' : locale === 'en' ? 'Compatible device models' : 'Uyumlu cihaz modelleri'}
+                    </label>
+                    <input
+                      id="compatible-device-models"
+                      value={form.series}
+                      onChange={event => setForm(previous => ({ ...previous, series: event.target.value }))}
+                      list="compatible-model-suggestions"
+                      placeholder="Galaxy A20, Galaxy A20s"
+                      maxLength={255}
+                      className="w-full rounded-lg border bg-background px-3.5 py-2.5 text-sm font-bold outline-hidden focus:border-primary"
+                      dir="auto"
+                    />
+                    <datalist id="compatible-model-suggestions">
+                      {[...new Set(items.filter(item => item.brand.trim().toLowerCase() === form.brand.trim().toLowerCase())
+                        .flatMap(item => item.compatible_models || []))].sort().map(model => <option key={model} value={model} />)}
+                    </datalist>
+                    <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                      {locale === 'ar' ? 'اكتب موديل الجهاز فقط، مثل Galaxy A20 أو Viomi V5 Pro. افصل الموديلات المتعددة بفاصلة. لا تكتب اسم القطعة أو سعة البطارية هنا؛ اتركه فارغًا للمنتجات العامة.' :
+                        locale === 'en' ? 'Enter the device model only, such as Galaxy A20 or Viomi V5 Pro. Separate multiple models with commas. Do not include the part name or battery capacity. Leave blank for generic products.' :
+                          'Yalnızca cihaz modelini yazın: Galaxy A20 veya Viomi V5 Pro. Birden fazla modeli virgülle ayırın. Parça adını veya batarya kapasitesini eklemeyin. Genel ürünler için boş bırakın.'}
+                    </p>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     <div className="space-y-1.5">
                       <label className="text-xs font-black text-foreground block">

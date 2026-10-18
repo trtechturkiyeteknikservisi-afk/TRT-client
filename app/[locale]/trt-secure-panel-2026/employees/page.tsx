@@ -18,6 +18,7 @@ const PERMISSIONS = [
   { id: 'MANAGE_PORTFOLIO', label: 'Manage Portfolio' },
   { id: 'MANAGE_BANNERS', label: 'Manage Banners' },
   { id: 'MANAGE_VERIFICATIONS', label: 'Manage Verifications' },
+  { id: 'MANAGE_PRODUCTS', label: 'Manage Products and Prices' },
   { id: 'MANAGE_SETTINGS', label: 'Manage Settings' },
   { id: 'MANAGE_USERS', label: 'Manage Employees' },
 ];
@@ -326,7 +327,10 @@ export default function EmployeesPage() {
                       {PERMISSIONS.map(perm => {
                         const isSelected = formData.permissions.includes(perm.id);
                         return (
-                          <div
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={isSelected}
                             key={perm.id}
                             onClick={() => handleTogglePermission(perm.id)}
                             className={`cursor-pointer border rounded-md p-3 flex items-center gap-3 transition-all ${isSelected ? 'bg-primary/10 border-primary shadow-sm shadow-primary/10' : 'bg-muted/20 border-border/50 hover:border-border'}`}
@@ -335,7 +339,7 @@ export default function EmployeesPage() {
                                {isSelected && <CheckCircle2 size={14} />}
                             </div>
                             <span className={`text-xs font-bold ${isSelected ? 'text-primary' : 'text-muted-foreground'}`}>{t(`perm_${perm.id.toLowerCase()}` as any)}</span>
-                          </div>
+                          </button>
                         );
                       })}
                     </div>

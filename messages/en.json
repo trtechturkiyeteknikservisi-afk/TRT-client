@@ -354,6 +354,7 @@
     "perm_manage_portfolio": "Manage Portfolio",
     "perm_manage_banners": "Manage Banners",
     "perm_manage_verifications": "Manage Verifications",
+    "perm_manage_products": "Manage Products and Prices",
     "perm_manage_settings": "Manage Settings",
     "perm_manage_users": "Manage Employees",
     "all_access": "ALL ACCESS",

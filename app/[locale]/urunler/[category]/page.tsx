@@ -13,6 +13,7 @@ interface CategoryPageProps {
     brand?: string;
     q?: string;
     part?: string;
+    model?: string;
   }>;
 }
 
@@ -65,6 +66,7 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
       initialBrand={sParams?.brand}
       initialSearch={sParams?.q}
       initialPart={sParams?.part}
+      initialModel={sParams?.model}
     />
   );
 }

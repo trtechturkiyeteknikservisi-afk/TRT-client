@@ -15,14 +15,15 @@ import {
 import { useLocale } from 'next-intl';
 import { Link, useRouter } from '@/i18n/routing';
 import { cn, getProductUrl } from '@/lib/utils';
-import { BrandIcon } from './brand-icons';
 import { useStore } from './store-context';
 import { useCurrency } from './currency-context';
 import { ProductCard } from './product-card';
 import { getLocalizedUrl } from '@/lib/localized-routes';
+import { CatalogFilters } from './catalog-filters';
+import { catalogFilterOptions, matchesBrand, matchesCategory, matchesModel, matchesPart } from '@/lib/catalog-filters';
+import { mapPricingProduct } from '@/lib/catalog-products';
 import { 
   STORE_CATEGORIES, 
-  STORE_BRANDS,
   SPARE_PARTS_MENU,
   IPHONE_SERIES,
   INITIAL_STORE_PRODUCTS, 
@@ -34,13 +35,15 @@ interface CategoryShopViewProps {
   initialBrand?: string;
   initialSearch?: string;
   initialPart?: string;
+  initialModel?: string;
 }
 
 export function CategoryShopView({ 
   categorySlug = 'all', 
   initialBrand = 'all',
   initialSearch = '',
-  initialPart = 'all'
+  initialPart = 'all',
+  initialModel = 'all'
 }: CategoryShopViewProps) {
   const locale = useLocale();
   const router = useRouter();
@@ -52,6 +55,7 @@ export function CategoryShopView({
   const [selectedPart, setSelectedPart] = useState<string>(initialPart || 'all');
   const [selectedBrand, setSelectedBrand] = useState<string>(initialBrand || 'all');
   const [selectedSeries, setSelectedSeries] = useState<string>('Tüm Modeller');
+  const [selectedModel, setSelectedModel] = useState<string>(initialModel || 'all');
   const [selectedTypeFilters, setSelectedTypeFilters] = useState<string[]>(['all']);
   const [selectedQuality, setSelectedQuality] = useState<string[]>([]);
   const [selectedColors, setSelectedColors] = useState<string[]>([]);
@@ -63,14 +67,18 @@ export function CategoryShopView({
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState<boolean>(false);
   const [showAllTypes, setShowAllTypes] = useState<boolean>(false);
-  const [isPartsExpanded, setIsPartsExpanded] = useState<boolean>(false);
-  const [isBrandsExpanded, setIsBrandsExpanded] = useState<boolean>(false);
   const [categories, setCategories] = useState<typeof STORE_CATEGORIES>(STORE_CATEGORIES);
   const [liveProducts, setLiveProducts] = useState<StoreProduct[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState(false);
+  const [pageProducts, setPageProducts] = useState<StoreProduct[]>([]);
+  const [productsLoading, setProductsLoading] = useState(false);
+  const [productsError, setProductsError] = useState(false);
+  const [loadedPageIds, setLoadedPageIds] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [itemsPerPage, setItemsPerPage] = useState<number>(16);
   const productsGridRef = useRef<HTMLDivElement>(null);
-  const seriesScrollRef = useRef<HTMLDivElement>(null);
 
   // Dynamic Category Banners (Attached directly per category in Admin Panel)
   const categoryBanners = useMemo(() => {
@@ -145,8 +153,8 @@ export function CategoryShopView({
 
   const handleBannerCtaClick = (bannerCatId?: string) => {
     if (bannerCatId && selectedCategory !== bannerCatId) {
-      setSelectedCategory(bannerCatId);
-      setSelectedPart('all');
+      handleCategorySelect(bannerCatId);
+      return;
     }
     productsGridRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
@@ -159,6 +167,7 @@ export function CategoryShopView({
     selectedPart,
     selectedBrand,
     selectedSeries,
+    selectedModel,
     selectedTypeFilters,
     selectedQuality,
     selectedColors,
@@ -175,6 +184,7 @@ export function CategoryShopView({
     part?: string;
     brand?: string;
     series?: string;
+    model?: string;
     types?: string[];
     quality?: string[];
     q?: string;
@@ -186,6 +196,7 @@ export function CategoryShopView({
     const nextPart = updated.part !== undefined ? updated.part : selectedPart;
     const nextBrand = updated.brand !== undefined ? updated.brand : selectedBrand;
     const nextSeries = updated.series !== undefined ? updated.series : selectedSeries;
+    const nextModel = updated.model !== undefined ? updated.model : selectedModel;
     const nextTypes = updated.types !== undefined ? updated.types : selectedTypeFilters;
     const nextQuality = updated.quality !== undefined ? updated.quality : selectedQuality;
     const nextQ = updated.q !== undefined ? updated.q : searchVal;
@@ -210,9 +221,10 @@ export function CategoryShopView({
     }
 
     // 4. Series (e.g. series=iPhone 15)
-    if (nextSeries && nextSeries !== 'Tüm Modeller' && nextSeries !== 'All Models' && nextSeries !== 'كافة الموديلات') {
+    if (nextSeries && nextSeries !== 'all' && nextSeries !== 'Tüm Modeller' && nextSeries !== 'All Models' && nextSeries !== 'كافة الموديلات') {
       params.set('series', nextSeries);
     }
+    if (nextModel && nextModel !== 'all') params.set('model', nextModel);
 
     // 5. Types (e.g. type=yedek_parca)
     if (nextTypes && nextTypes.length > 0 && !nextTypes.includes('all')) {
@@ -243,6 +255,7 @@ export function CategoryShopView({
         part: nextPart,
         brand: nextBrand,
         series: nextSeries,
+        model: nextModel,
         types: nextTypes,
         quality: nextQuality,
         q: nextQ,
@@ -254,6 +267,7 @@ export function CategoryShopView({
         part: nextPart,
         brand: nextBrand,
         series: nextSeries,
+        model: nextModel,
         types: nextTypes,
         quality: nextQuality,
         q: nextQ,
@@ -266,30 +280,47 @@ export function CategoryShopView({
   const handleCategorySelect = (catId: string) => {
     setSelectedCategory(catId);
     setSelectedPart('all');
+    setSelectedBrand('all');
+    setSelectedModel('all');
+    setSelectedSeries('all');
     setCurrentPage(1);
-    updateUrlWithFilters({ category: catId, part: 'all' });
+    updateUrlWithFilters({ category: catId, part: 'all', brand: 'all', model: 'all', series: 'all' });
     productsGridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   // In-page part selection handler (e.g. ekran, batarya, etc.)
   const handlePartSelect = (partId: string) => {
     setSelectedPart(partId);
+    setSelectedModel('all');
+    setSelectedSeries('all');
     setCurrentPage(1);
-    updateUrlWithFilters({ part: partId });
+    updateUrlWithFilters({ part: partId, model: 'all', series: 'all' });
   };
 
   // In-page brand selection handler (e.g. Apple, Samsung, etc.)
   const handleBrandSelect = (brandId: string) => {
     setSelectedBrand(brandId);
+    setSelectedModel('all');
+    setSelectedSeries('all');
     setCurrentPage(1);
-    updateUrlWithFilters({ brand: brandId });
+    updateUrlWithFilters({ brand: brandId, model: 'all', series: 'all' });
   };
 
   // In-page series selection handler (e.g. iPhone 15, etc.)
-  const handleSeriesSelect = (seriesName: string) => {
-    setSelectedSeries(seriesName);
+  const handleModelSelect = (model: string) => {
+    setSelectedModel(model);
+    setSelectedSeries('all');
     setCurrentPage(1);
-    updateUrlWithFilters({ series: seriesName });
+    updateUrlWithFilters({ model, series: 'all' });
+  };
+
+  const clearDeviceSelection = () => {
+    setSelectedPart('all');
+    setSelectedBrand('all');
+    setSelectedModel('all');
+    setSelectedSeries('all');
+    setCurrentPage(1);
+    updateUrlWithFilters({ part: 'all', brand: 'all', model: 'all', series: 'all' });
   };
 
   // Sync when URL query parameter changes (popstate or direct URL visit)
@@ -309,16 +340,17 @@ export function CategoryShopView({
         if (urlCat) {
           setSelectedCategory(urlCat);
         } else if (categorySlug) {
-          setSelectedCategory(categorySlug);
+          setSelectedCategory(window.history.state?.category || categorySlug);
         }
 
-        setSelectedPart(urlPart || initialPart || 'all');
-        setSelectedBrand(urlBrand || initialBrand || 'all');
-        if (urlSeries) setSelectedSeries(urlSeries);
-        if (urlType) setSelectedTypeFilters(urlType.split(',').filter(Boolean));
-        if (urlQuality) setSelectedQuality(urlQuality.split(',').filter(Boolean));
-        if (urlQ !== null) setSearchVal(urlQ);
-        if (urlSort) setSortOrder(urlSort);
+        setSelectedPart(urlPart || 'all');
+        setSelectedBrand(urlBrand || 'all');
+        setSelectedModel(params.get('model') || 'all');
+        setSelectedSeries(urlSeries || 'all');
+        setSelectedTypeFilters(urlType ? urlType.split(',').filter(Boolean) : ['all']);
+        setSelectedQuality(urlQuality ? urlQuality.split(',').filter(Boolean) : []);
+        setSearchVal(urlQ || '');
+        setSortOrder(urlSort || 'popular');
       };
 
       syncFromUrl();
@@ -345,11 +377,13 @@ export function CategoryShopView({
       }
     }, 600);
     return () => clearTimeout(timer);
-  }, [searchVal]);
+  }, [searchVal, selectedCategory, selectedPart, selectedBrand, selectedSeries, selectedModel, selectedTypeFilters, selectedQuality, sortOrder]);
 
   // Fetch live products, dynamic categories & real service banners from backend
   useEffect(() => {
     let isMounted = true;
+    setCatalogLoading(true);
+    setCatalogError(false);
     const fetchData = async () => {
       try {
         const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
@@ -390,45 +424,10 @@ export function CategoryShopView({
           }
         } catch (e) {}
 
-        const res = await axios.get(`${API_URL}/pricing`);
+        const res = await axios.get(`${API_URL}/pricing/catalog`);
         if (isMounted) {
           if (Array.isArray(res.data) && res.data.length > 0) {
-            const mapped: StoreProduct[] = res.data.map((item: any) => {
-              const imagesList = Array.isArray(item.images) && item.images.length > 0 
-                ? item.images 
-                : (item.image_url ? [item.image_url] : []);
-
-              return {
-                id: `db-${item.id}`,
-                title_tr: item.service_name_tr || item.model_name,
-                title_en: item.service_name_en || item.model_name,
-                title_ar: item.service_name_ar || item.model_name,
-                brand: item.brand,
-                category: (item.device_type === 'phone' ? 'telefon' : (item.device_type || 'yedek_parca')) as any,
-                part_type: item.part_type || (item.service_slug?.includes('ekran') ? 'ekran' : item.service_slug?.includes('batarya') ? 'batarya' : item.service_slug?.includes('kamera') ? 'kamera' : 'diger'),
-                item_type: item.item_type || (item.category_name_tr?.includes('Yedek') || item.service_slug?.includes('ekran') || item.service_slug?.includes('batarya') ? 'yedek_parca' : 'cihaz'),
-                series: item.series,
-                model: item.model_name,
-                specs_tr: item.specs_tr || item.notes_tr || 'Orijinal ve Uyumlu Ürün',
-                specs_en: item.specs_en || item.notes_en || 'Original & Compatible',
-                specs_ar: item.specs_ar || item.notes_ar || 'أجهزة وقطع غيار أصلية',
-                description_tr: item.description_tr || item.notes_tr || '',
-                description_en: item.description_en || item.notes_en || '',
-                description_ar: item.description_ar || item.notes_ar || '',
-                price: item.base_price,
-                max_price: item.max_price || 0,
-                quality: (item.quality_options?.[0]?.quality_tr?.includes('OEM') ? 'OEM' : item.quality_options?.[0]?.quality_tr?.includes('Muadil') ? 'Muadil' : 'Orijinal'),
-                show_badge: item.show_badge !== false && item.show_badge !== 0,
-                badge_text_tr: item.badge_text_tr ?? (item.quality_options?.[0]?.quality_tr?.includes('OEM') ? 'OEM' : item.quality_options?.[0]?.quality_tr?.includes('Muadil') ? 'Muadil' : item.item_type === 'cihaz' ? 'Cihaz' : item.item_type === 'aksesuar' ? 'Aksesuar' : 'Orijinal'),
-                badge_text_en: item.badge_text_en ?? (item.quality_options?.[0]?.quality_en?.includes('OEM') ? 'OEM' : item.quality_options?.[0]?.quality_en?.includes('Compatible') ? 'Compatible' : item.item_type === 'cihaz' ? 'Device' : item.item_type === 'aksesuar' ? 'Accessory' : 'Original'),
-                badge_text_ar: item.badge_text_ar ?? (item.quality_options?.[0]?.quality_ar?.includes('OEM') ? 'OEM' : item.quality_options?.[0]?.quality_ar?.includes('تجاري') ? 'تجاري' : item.item_type === 'cihaz' ? 'جهاز' : item.item_type === 'aksesuar' ? 'إكسسوار' : 'أصلي'),
-                badge: locale === 'ar' ? (item.badge_text_ar || 'أصلي') : locale === 'en' ? (item.badge_text_en || 'Original') : (item.badge_text_tr || 'Orijinal'),
-                in_stock: item.in_stock ?? true,
-                is_popular: item.is_popular,
-                image: imagesList[0] || item.image_url || '/images/phones-category.jpg',
-                images: imagesList
-              };
-            });
+            const mapped = res.data.map((item: any) => mapPricingProduct(item, locale));
             setLiveProducts(mapped);
           } else {
             // User deleted all templates or table is empty -> show empty!
@@ -436,40 +435,27 @@ export function CategoryShopView({
           }
         }
       } catch (e) {
-        if (isMounted) setLiveProducts([]);
+        if (isMounted) { setLiveProducts([]); setCatalogError(true); }
+      } finally {
+        if (isMounted) setCatalogLoading(false);
       }
     };
     fetchData();
     return () => { isMounted = false; };
-  }, [locale]);
+  }, [locale, reloadKey]);
 
   // SINGLE SOURCE OF TRUTH: Only display actual products from database
   const allAvailableProducts = useMemo(() => {
     return liveProducts;
   }, [liveProducts]);
 
-  const scrollSeries = (direction: 'left' | 'right') => {
-    if (!seriesScrollRef.current) return;
-    const offset = direction === 'left' ? -280 : 280;
-    const adjusted = locale === 'ar' ? -offset : offset;
-    seriesScrollRef.current.scrollBy({ left: adjusted, behavior: 'smooth' });
-  };
-
-  // Icon mapping for parts
-  const partIconMap: Record<string, any> = {
-    all: Layers,
-    ekran: Smartphone,
-    batarya: Battery,
-    sarj_soketi: Zap,
-    arka_kapak: Shield,
-    kamera: Camera,
-    hoparlor: Volume2,
-    mikrofon: Mic,
-    yan_tuslar: Settings,
-    flex: Zap,
-    anakart: Cpu,
-    diger: Wrench
-  };
+  const filterOptions = useMemo(() =>
+    catalogFilterOptions(allAvailableProducts, selectedCategory, selectedPart, selectedBrand),
+    [allAvailableProducts, selectedCategory, selectedPart, selectedBrand]);
+  const contextualProducts = useMemo(() => allAvailableProducts.filter(item =>
+    matchesCategory(item, selectedCategory) && matchesPart(item, selectedPart) &&
+    matchesBrand(item, selectedBrand) && matchesModel(item, selectedModel)),
+    [allAvailableProducts, selectedCategory, selectedPart, selectedBrand, selectedModel]);
 
   // Min & Max prices derived strictly from actual products in database
   const minAvailablePrice = useMemo(() => {
@@ -496,9 +482,7 @@ export function CategoryShopView({
   const dynamicPartsMenu = useMemo(() => {
     if (allAvailableProducts.length === 0) return [];
 
-    const distinctParts = Array.from(
-      new Set(allAvailableProducts.map(p => p.part_type?.trim()).filter(Boolean))
-    ) as string[];
+    const distinctParts = filterOptions.parts.map(option => option.id);
 
     if (distinctParts.length === 0) return [];
 
@@ -516,51 +500,14 @@ export function CategoryShopView({
       { id: 'all', label_tr: 'Tüm Parçalar & Ürünler', label_en: 'All Parts & Products', label_ar: 'كافة المنتجات والقطع' },
       ...partsList
     ];
-  }, [allAvailableProducts]);
-
-  // Dynamic Brand Options strictly derived from actual products in database
-  const brandOptions = useMemo(() => {
-    if (allAvailableProducts.length === 0) return [];
-
-    const distinctBrands = Array.from(
-      new Set(allAvailableProducts.map(p => p.brand?.trim()).filter(Boolean))
-    ) as string[];
-
-    if (distinctBrands.length === 0) return [];
-
-    return [
-      { id: 'all', name: locale === 'ar' ? 'كافة الماركات' : locale === 'en' ? 'All Brands' : 'Tüm Markalar' },
-      ...distinctBrands.map(b => ({ id: b, name: b }))
-    ];
-  }, [allAvailableProducts, locale]);
-
-  // Dynamic Horizontal series quick filter pills derived strictly from actual products in database
-  const seriesOptions = useMemo(() => {
-    if (allAvailableProducts.length === 0) return [];
-
-    const distinctSeries = Array.from(
-      new Set(
-        allAvailableProducts
-          .filter(p => selectedBrand === 'all' || p.brand?.toLowerCase() === selectedBrand.toLowerCase())
-          .map(p => p.series?.trim())
-          .filter(Boolean)
-      )
-    ) as string[];
-
-    if (distinctSeries.length === 0) return [];
-
-    return [
-      locale === 'ar' ? 'كافة الموديلات' : locale === 'en' ? 'All Models' : 'Tüm Modeller',
-      ...distinctSeries
-    ];
-  }, [allAvailableProducts, selectedBrand, locale]);
+  }, [allAvailableProducts, filterOptions.parts]);
 
   // Dynamic Quality filter options strictly derived from actual products in database
   const qualityOptions = useMemo(() => {
-    if (allAvailableProducts.length === 0) return [];
+    if (contextualProducts.length === 0) return [];
 
     const distinctQualities = Array.from(
-      new Set(allAvailableProducts.map(p => p.quality?.trim()).filter(Boolean))
+      new Set(contextualProducts.map(p => p.quality?.trim()).filter(Boolean))
     ) as string[];
 
     if (distinctQualities.length === 0) return [];
@@ -578,14 +525,14 @@ export function CategoryShopView({
       label_ar: qualityLabels[q]?.ar || q,
       label_en: qualityLabels[q]?.en || q
     }));
-  }, [allAvailableProducts]);
+  }, [contextualProducts]);
 
   // Dynamic Color options strictly derived from actual products in database
   const colorOptions = useMemo(() => {
-    if (allAvailableProducts.length === 0) return [];
+    if (contextualProducts.length === 0) return [];
 
     const distinctColors = Array.from(
-      new Set(allAvailableProducts.map(p => p.color?.trim()).filter(Boolean))
+      new Set(contextualProducts.map(p => p.color?.trim()).filter(Boolean))
     ) as string[];
 
     if (distinctColors.length === 0) return [];
@@ -609,17 +556,18 @@ export function CategoryShopView({
       label_ar: colorLabels[c]?.ar || c,
       label_en: colorLabels[c]?.en || c
     }));
-  }, [allAvailableProducts]);
+  }, [contextualProducts]);
 
   // Dynamic Type filter options strictly derived from actual products in database
   const dynamicTypeOptions = useMemo(() => {
     if (allAvailableProducts.length === 0) return [];
 
     const distinctTypes = new Set<string>();
-    allAvailableProducts.forEach(p => {
+    contextualProducts.forEach(p => {
       if (p.item_type && p.item_type.trim()) distinctTypes.add(p.item_type.trim());
-      if (p.part_type && p.part_type.trim()) distinctTypes.add(p.part_type.trim());
     });
+    // Preserve old bookmarked type filters, while part selection lives above.
+    selectedTypeFilters.filter(type => type !== 'all').forEach(type => distinctTypes.add(type));
 
     if (distinctTypes.size === 0) return [];
 
@@ -640,25 +588,28 @@ export function CategoryShopView({
       diger: { tr: 'Diğer', ar: 'أخرى', en: 'Other' }
     };
 
-    return Array.from(distinctTypes).map(t => ({
-      id: t,
-      label_tr: fallbackLabels[t.toLowerCase()]?.tr || t,
-      label_ar: fallbackLabels[t.toLowerCase()]?.ar || t,
-      label_en: fallbackLabels[t.toLowerCase()]?.en || t,
-    }));
-  }, [allAvailableProducts]);
+    return Array.from(distinctTypes).map(t => {
+      const part = SPARE_PARTS_MENU.find(option => option.id.toLowerCase() === t.toLowerCase());
+      return {
+        id: t,
+        label_tr: fallbackLabels[t.toLowerCase()]?.tr || part?.label_tr || t,
+        label_ar: fallbackLabels[t.toLowerCase()]?.ar || part?.label_ar || t,
+        label_en: fallbackLabels[t.toLowerCase()]?.en || part?.label_en || t,
+      };
+    });
+  }, [allAvailableProducts, contextualProducts, selectedTypeFilters]);
 
   // Whether any sidebar filters are applicable
   const hasSidebarFilters = useMemo(() => {
     return allAvailableProducts.length > 0 && (
-      dynamicPartsMenu.length > 1 || 
-      brandOptions.length > 1 || 
+      filterOptions.parts.length > 0 ||
+      filterOptions.brands.length > 0 ||
       dynamicTypeOptions.length > 0 || 
       qualityOptions.length > 0 || 
       colorOptions.length > 0 ||
       maxAvailablePrice > minAvailablePrice
     );
-  }, [allAvailableProducts.length, dynamicPartsMenu.length, brandOptions.length, dynamicTypeOptions.length, qualityOptions.length, colorOptions.length, maxAvailablePrice, minAvailablePrice]);
+  }, [allAvailableProducts.length, filterOptions.parts.length, filterOptions.brands.length, dynamicTypeOptions.length, qualityOptions.length, colorOptions.length, maxAvailablePrice, minAvailablePrice]);
 
   const toggleTypeFilter = (id: string) => {
     setSelectedTypeFilters(prev => {
@@ -693,7 +644,9 @@ export function CategoryShopView({
     setSelectedCategory('all');
     setSelectedPart('all');
     setSelectedBrand('all');
-    setSelectedSeries(seriesOptions[0] || 'Tüm Modeller');
+    setSelectedSeries('all');
+    setSelectedModel('all');
+    setSortOrder('popular');
     setSelectedTypeFilters(['all']);
     setSelectedQuality([]);
     setSelectedColors([]);
@@ -705,7 +658,8 @@ export function CategoryShopView({
       category: 'all',
       part: 'all',
       brand: 'all',
-      series: 'Tüm Modeller',
+      series: 'all',
+      model: 'all',
       types: ['all'],
       quality: [],
       q: '',
@@ -716,42 +670,11 @@ export function CategoryShopView({
   // Main filtering logic
   const filteredProducts = useMemo(() => {
     return allAvailableProducts.filter((item) => {
-      // 1. Category match
-      if (selectedCategory !== 'all') {
-        const itemCat = (item.category || '').toLowerCase();
-        const selCat = selectedCategory.toLowerCase();
-        const isMatch = itemCat === selCat || 
-          ((itemCat === 'phone' || itemCat === 'telefon') && (selCat === 'phone' || selCat === 'telefon'));
-        if (selCat === 'yedek_parca') {
-          if (item.category !== 'yedek_parca' && item.item_type !== 'yedek_parca') return false;
-        } else if (!isMatch) {
-          return false;
-        }
-      }
-
-      // 2. Part type match (from Left Sidebar Parts Menu)
-      if (selectedPart !== 'all') {
-        const pType = (item.part_type || '').toLowerCase();
-        const selPart = selectedPart.toLowerCase();
-        const titleLower = ((item.title_tr || '') + ' ' + (item.specs_tr || '') + ' ' + (item.title_en || '')).toLowerCase();
-        const match = pType === selPart || titleLower.includes(selPart);
-        if (!match) return false;
-      }
-
-      // 3. Brand match
-      if (selectedBrand !== 'all') {
-        if (selectedBrand === 'Diğer') {
-          if (['Apple', 'Samsung', 'Xiaomi', 'Oppo', 'Huawei', 'OnePlus', 'Realme', 'Honor', 'Roborock'].some(b => item.brand.toLowerCase().includes(b.toLowerCase()))) {
-            return false;
-          }
-        } else if (!item.brand.toLowerCase().includes(selectedBrand.toLowerCase())) {
-          return false;
-        }
-      }
+      if (!matchesCategory(item, selectedCategory) || !matchesPart(item, selectedPart) ||
+          !matchesBrand(item, selectedBrand) || !matchesModel(item, selectedModel)) return false;
 
       // 4. Series match
-      const defaultSeriesLabel = seriesOptions[0] || 'Tüm Modeller';
-      if (selectedSeries !== defaultSeriesLabel && selectedSeries !== 'Tüm Modeller' && selectedSeries !== 'All Models' && selectedSeries !== 'كافة الموديلات') {
+      if (selectedSeries !== 'all' && selectedSeries !== 'Tüm Modeller' && selectedSeries !== 'All Models' && selectedSeries !== 'كافة الموديلات') {
         const itemSeries = (item.series || '').toLowerCase();
         const itemModel = (item.model || '').toLowerCase();
         const itemTitle = (item.title_tr || '').toLowerCase();
@@ -801,6 +724,7 @@ export function CategoryShopView({
           (item.title_en || '') + ' ' + 
           (item.brand || '') + ' ' + 
           (item.model || '') + ' ' + 
+          (item.catalog_search_text || '') + ' ' +
           (item.specs_tr || '') + ' ' + 
           (item.specs_ar || '') + ' ' + 
           (item.specs_en || '')
@@ -812,10 +736,10 @@ export function CategoryShopView({
     }).sort((a, b) => {
       if (sortOrder === 'price-asc') return a.price - b.price;
       if (sortOrder === 'price-desc') return b.price - a.price;
-      if (sortOrder === 'newest') return (b.id > a.id ? 1 : -1);
+      if (sortOrder === 'newest') return Number(b.id.replace(/^db-/, '')) - Number(a.id.replace(/^db-/, ''));
       return (b.is_popular ? 1 : 0) - (a.is_popular ? 1 : 0);
     });
-  }, [allAvailableProducts, selectedCategory, selectedPart, selectedBrand, selectedSeries, selectedTypeFilters, selectedQuality, selectedColors, minPrice, priceSlider, searchVal, sortOrder]);
+  }, [allAvailableProducts, selectedCategory, selectedPart, selectedBrand, selectedSeries, selectedModel, selectedTypeFilters, selectedQuality, selectedColors, minPrice, priceSlider, searchVal, sortOrder]);
 
   const activeCategoryObj = categories.find(c => c.id === selectedCategory) || STORE_CATEGORIES.find(c => c.id === selectedCategory);
   const activePartObj = dynamicPartsMenu.find(p => p.id === selectedPart);
@@ -851,6 +775,41 @@ export function CategoryShopView({
     const start = (currentPage - 1) * itemsPerPage;
     return filteredProducts.slice(start, start + itemsPerPage);
   }, [filteredProducts, currentPage, itemsPerPage]);
+  const pageIds = paginatedProducts.map(product => product.id.replace(/^db-/, '')).join(',');
+
+  useEffect(() => {
+    setProductsError(false);
+    if (!pageIds) {
+      setPageProducts([]);
+      setLoadedPageIds('');
+      setProductsLoading(false);
+      return;
+    }
+    let active = true;
+    const controller = new AbortController();
+    setProductsLoading(true);
+    const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+    const loadPage = async () => {
+      try {
+        const response = await fetch(API_URL + '/pricing/catalog/items?' + new URLSearchParams({ ids: pageIds }),
+          { signal: controller.signal });
+        if (!response.ok) throw new Error('Catalog request failed');
+        const data = await response.json();
+        if (!Array.isArray(data)) throw new Error('Invalid catalog response');
+        if (data.length !== pageIds.split(',').length) throw new Error('Catalog changed; refresh the filter index');
+        if (active) {
+          setPageProducts(data.map(item => mapPricingProduct(item, locale)));
+          setLoadedPageIds(pageIds);
+        }
+      } catch {
+        if (active) setProductsError(true);
+      } finally {
+        if (active) setProductsLoading(false);
+      }
+    };
+    void loadPage();
+    return () => { active = false; controller.abort(); };
+  }, [pageIds, locale, reloadKey]);
 
   const handlePageChange = (newPage: number) => {
     if (newPage < 1 || newPage > totalPages) return;
@@ -1209,53 +1168,6 @@ export function CategoryShopView({
           })()}
         </div>
 
-        {/* 6. HORIZONTAL SERIES / BRAND CAROUSEL (With Side Arrows and No Scrollbar) */}
-        {seriesOptions.length > 1 && (
-          <div className="relative group/series">
-            <button
-              type="button"
-              onClick={() => scrollSeries('left')}
-              aria-label="Scroll series left"
-              className="absolute left-0 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-md bg-card hover:bg-[#E11D48] text-foreground hover:text-white flex items-center justify-center border border-border shadow-md transition-all cursor-pointer"
-            >
-              <ChevronLeft size={16} />
-            </button>
-
-            <div 
-              ref={seriesScrollRef}
-              className="flex items-center gap-2 overflow-x-auto px-10 pb-2 no-scrollbar scroll-smooth"
-            >
-              {seriesOptions.map((s) => {
-                const isActive = selectedSeries === s;
-                return (
-                  <button
-                    key={s}
-                    onClick={() => handleSeriesSelect(s)}
-                    className={cn(
-                      "px-4 py-2.5 rounded-md text-xs font-black transition-all shrink-0 cursor-pointer border flex items-center gap-2",
-                      isActive
-                        ? "bg-card border-[#E11D48] text-foreground shadow-xs ring-1 ring-[#E11D48]"
-                        : "bg-card border-border text-muted-foreground hover:text-foreground hover:border-[#E11D48]/40"
-                    )}
-                  >
-                    <span>{s}</span>
-                    {isActive && <Check size={12} className="text-[#E11D48]" />}
-                  </button>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => scrollSeries('right')}
-              aria-label="Scroll series right"
-              className="absolute right-0 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-md bg-card hover:bg-[#E11D48] text-foreground hover:text-white flex items-center justify-center border border-border shadow-md transition-all cursor-pointer"
-            >
-              <ChevronRight size={16} />
-            </button>
-          </div>
-        )}
-
         {/* MOBILE TOGGLE FOR SIDEBAR FILTERS */}
         {hasSidebarFilters && (
           <div className="lg:hidden flex items-center justify-between p-3 rounded-md bg-card border border-border">
@@ -1265,7 +1177,7 @@ export function CategoryShopView({
             >
               <SlidersHorizontal size={14} />
               <span>{isMobileFiltersOpen ? (locale === 'ar' ? 'إخفاء الفلاتر' : 'Filtreleri Gizle') : (locale === 'ar' ? 'عرض الفلاتر' : 'Filtreleri Göster')}</span>
-              {(selectedBrand !== 'all' || selectedPart !== 'all' || selectedQuality.length > 0 || selectedColors.length > 0) && (
+              {(selectedBrand !== 'all' || selectedPart !== 'all' || selectedModel !== 'all' || selectedQuality.length > 0 || selectedColors.length > 0) && (
                 <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
               )}
             </button>
@@ -1286,120 +1198,16 @@ export function CategoryShopView({
               "lg:col-span-3 space-y-5",
               isMobileFiltersOpen ? "block" : "hidden lg:block"
             )}>
-              {/* Block 1: Categories & Spare Parts Vertical Menu */}
-              {dynamicPartsMenu.length > 1 && (
-                <div className="p-4 rounded-lg bg-card border border-border space-y-2 shadow-xs">
-                  <div className="flex items-center justify-between pb-2 border-b border-border">
-                    <h3 className="text-xs font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                      <Layers size={14} className="text-[#E11D48]" />
-                      <span>{locale === 'ar' ? 'الأقسام وقطع الغيار' : 'Parçalar & Kategoriler'}</span>
-                    </h3>
-                    {selectedPart !== 'all' && (
-                      <button 
-                        onClick={() => handlePartSelect('all')}
-                        className="text-[10px] font-bold text-[#E11D48] hover:underline cursor-pointer"
-                      >
-                        {locale === 'ar' ? 'عرض الكل' : 'Tümü'}
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="space-y-1">
-                    {(isPartsExpanded ? dynamicPartsMenu : dynamicPartsMenu.slice(0, 6)).map((p) => {
-                      const IconComp = partIconMap[p.id] || Wrench;
-                      const isActive = selectedPart === p.id;
-                      return (
-                        <button
-                          key={p.id}
-                          onClick={() => handlePartSelect(p.id)}
-                          className={cn(
-                            "w-full px-3 py-2 rounded-md text-xs font-black flex items-center justify-between transition-all cursor-pointer",
-                            isActive
-                              ? "bg-[#E11D48] text-white shadow-md shadow-red-500/20"
-                              : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                          )}
-                        >
-                          <div className="flex items-center gap-2.5 truncate">
-                            <IconComp size={15} className={isActive ? "text-white" : "text-muted-foreground"} />
-                            <span className="truncate">{locale === 'ar' ? p.label_ar : locale === 'en' ? p.label_en : p.label_tr}</span>
-                          </div>
-                          {isActive && <Check size={14} className="shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {dynamicPartsMenu.length > 6 && (
-                    <button
-                      type="button"
-                      onClick={() => setIsPartsExpanded(!isPartsExpanded)}
-                      className="w-full mt-2 pt-2 border-t border-border flex items-center justify-center gap-1.5 text-xs font-black text-muted-foreground hover:text-[#E11D48] transition-colors cursor-pointer"
-                    >
-                      <span>{isPartsExpanded ? (locale === 'ar' ? 'عرض أقل' : 'Daha Az Göster') : (locale === 'ar' ? `عرض المزيد (+${dynamicPartsMenu.length - 6})` : `Daha Fazla Göster (+${dynamicPartsMenu.length - 6})`)}</span>
-                      <ChevronDown size={14} className={cn("transition-transform duration-200", isPartsExpanded && "rotate-180")} />
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {/* Block 2: Brand Selection with Icons */}
-              {brandOptions.length > 1 && (
-                <div className="p-4 rounded-lg bg-card border border-border space-y-2 shadow-xs">
-                  <div className="flex items-center justify-between pb-2 border-b border-border">
-                    <h3 className="text-xs font-black text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                      <Award size={14} className="text-[#E11D48]" />
-                      <span>{locale === 'ar' ? 'اختر الماركة' : 'Marka Seçin'}</span>
-                    </h3>
-                    {selectedBrand !== 'all' && (
-                      <button 
-                        onClick={() => handleBrandSelect('all')}
-                        className="text-[10px] font-bold text-[#E11D48] hover:underline cursor-pointer"
-                      >
-                        {locale === 'ar' ? 'الكل' : 'Tümü'}
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="space-y-1">
-                    {(isBrandsExpanded ? brandOptions : brandOptions.slice(0, 6)).map((b) => {
-                      const isActive = selectedBrand === b.id;
-                      return (
-                        <button
-                          key={b.id}
-                          onClick={() => handleBrandSelect(b.id)}
-                          className={cn(
-                            "w-full px-3 py-2 rounded-md text-xs font-black flex items-center justify-between transition-all cursor-pointer",
-                            isActive
-                              ? "bg-[#E11D48] text-white shadow-md shadow-red-500/20"
-                              : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                          )}
-                        >
-                          <div className="flex items-center gap-2">
-                            {b.id !== 'all' ? (
-                              <BrandIcon brand={b.id} size={15} />
-                            ) : (
-                              <span className="w-3.5 h-3.5 flex items-center justify-center text-[10px] font-bold">●</span>
-                            )}
-                            <span>{b.name}</span>
-                          </div>
-                          {isActive && <Check size={14} />}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {brandOptions.length > 6 && (
-                    <button
-                      type="button"
-                      onClick={() => setIsBrandsExpanded(!isBrandsExpanded)}
-                      className="w-full mt-2 pt-2 border-t border-border flex items-center justify-center gap-1.5 text-xs font-black text-muted-foreground hover:text-[#E11D48] transition-colors cursor-pointer"
-                    >
-                      <span>{isBrandsExpanded ? (locale === 'ar' ? 'عرض أقل' : 'Daha Az Göster') : (locale === 'ar' ? `عرض المزيد (+${brandOptions.length - 6})` : `Daha Fazla Göster (+${brandOptions.length - 6})`)}</span>
-                      <ChevronDown size={14} className={cn("transition-transform duration-200", isBrandsExpanded && "rotate-180")} />
-                    </button>
-                  )}
-                </div>
-              )}
+              <CatalogFilters
+                locale={locale} part={selectedPart} brand={selectedBrand} model={selectedModel}
+                parts={filterOptions.parts.map(option => {
+                  const part = SPARE_PARTS_MENU.find(item => item.id.toLowerCase() === option.id.toLowerCase());
+                  return { ...option, label: (locale === 'ar' ? part?.label_ar : locale === 'en' ? part?.label_en : part?.label_tr) || option.label };
+                })}
+                brands={filterOptions.brands} models={filterOptions.models}
+                onPart={handlePartSelect} onBrand={handleBrandSelect} onModel={handleModelSelect}
+                onClear={clearDeviceSelection} loading={catalogLoading}
+              />
 
               {/* Block 3: Filtrele (Quality, Types, Colors, Price Range Slider) */}
               {(qualityOptions.length > 0 || dynamicTypeOptions.length > 0 || colorOptions.length > 0 || maxAvailablePrice > minAvailablePrice) && (
@@ -1634,7 +1442,19 @@ export function CategoryShopView({
             </div>
 
             {/* Product Cards Grid */}
-            {filteredProducts.length === 0 ? (
+            {catalogError || productsError ? (
+              <div role="alert" className="rounded-lg border border-border bg-card p-10 text-center">
+                <p className="text-sm font-bold">{locale === 'ar' ? 'تعذر تحميل المنتجات. حاول مرة أخرى.' : locale === 'en' ? 'Could not load products. Please try again.' : 'Ürünler yüklenemedi. Lütfen tekrar deneyin.'}</p>
+                <button type="button" onClick={() => setReloadKey(value => value + 1)} className="mt-4 rounded-lg bg-[#E11D48] px-5 py-2.5 text-xs font-bold text-white">
+                  {locale === 'ar' ? 'إعادة المحاولة' : locale === 'en' ? 'Try again' : 'Tekrar dene'}
+                </button>
+              </div>
+            ) : catalogLoading || productsLoading || (pageIds && loadedPageIds !== pageIds) ? (
+              <div role="status" aria-live="polite" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                <span className="sr-only">{locale === 'ar' ? 'جاري تحميل المنتجات' : locale === 'en' ? 'Loading products' : 'Ürünler yükleniyor'}</span>
+                {Array.from({ length: Math.min(itemsPerPage, 8) }, (_, index) => <div key={index} className="animate-pulse rounded-lg border border-border bg-card p-4"><div className="aspect-square rounded-lg bg-muted" /><div className="mt-4 h-4 rounded bg-muted" /><div className="mt-2 h-4 w-2/3 rounded bg-muted" /></div>)}
+              </div>
+            ) : filteredProducts.length === 0 ? (
               <div className="p-16 text-center rounded-lg bg-card border border-border space-y-4">
                 <ShoppingBag size={42} className="mx-auto text-muted-foreground" />
                 <h3 className="text-base font-black text-foreground">
@@ -1672,7 +1492,7 @@ export function CategoryShopView({
                   ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
                   : "grid-cols-1"
               )}>
-                {paginatedProducts.map((p) => (
+                {pageProducts.map((p) => (
                   <ProductCard
                     key={p.id}
                     product={p}

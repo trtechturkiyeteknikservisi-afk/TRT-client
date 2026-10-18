@@ -119,6 +119,23 @@
       opacity: 0.8;
     }
   }
+  @keyframes filter-beam-sweep {
+    0% {
+      transform: translateX(-160%) skewX(-18deg);
+      opacity: 0;
+    }
+    10% {
+      opacity: 0.75;
+    }
+    40% {
+      transform: translateX(280%) skewX(-18deg);
+      opacity: 0.75;
+    }
+    48%, 100% {
+      transform: translateX(280%) skewX(-18deg);
+      opacity: 0;
+    }
+  }
 }
 
 @layer utilities {
@@ -132,6 +149,83 @@
   .animate-breathe {
     animation: breathe-glow 4s ease-in-out infinite;
   }
+}
+
+/* =========================================================================
+   Filter Section Distinctive Shimmer Card & Gentle Light Beam ("لمعة هادئة")
+   ========================================================================= */
+.filter-title-shine-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  border: 1px solid hsl(var(--border));
+  background: linear-gradient(
+    135deg,
+    hsl(var(--muted) / 0.7) 0%,
+    hsl(var(--card)) 50%,
+    hsl(var(--muted) / 0.5) 100%
+  );
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 0 0 1px rgba(225, 29, 72, 0.05);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.dark .filter-title-shine-card {
+  background: linear-gradient(
+    135deg,
+    hsl(var(--muted) / 0.6) 0%,
+    hsl(var(--card)) 50%,
+    hsl(var(--muted) / 0.35) 100%
+  );
+  box-shadow: 0 1px 4px 0 rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(225, 29, 72, 0.08);
+}
+
+.filter-title-shine-card:hover {
+  border-color: rgba(225, 29, 72, 0.35);
+  box-shadow: 0 2px 8px -2px rgba(225, 29, 72, 0.16);
+}
+
+.filter-title-beam {
+  position: absolute;
+  top: -30%;
+  bottom: -30%;
+  left: 0;
+  width: 55%;
+  pointer-events: none;
+  filter: blur(1.5px);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0) 15%,
+    rgba(255, 255, 255, 0.18) 45%,
+    rgba(225, 29, 72, 0.12) 60%,
+    rgba(255, 255, 255, 0.26) 75%,
+    transparent 100%
+  );
+  animation: filter-beam-sweep 6.5s cubic-bezier(0.35, 0, 0.25, 1) infinite;
+}
+
+.dark .filter-title-beam {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0) 15%,
+    rgba(255, 255, 255, 0.08) 45%,
+    rgba(225, 29, 72, 0.18) 60%,
+    rgba(255, 255, 255, 0.15) 75%,
+    transparent 100%
+  );
+}
+
+.filter-title-beam-part {
+  animation-delay: 0s;
+}
+
+.filter-title-beam-brand {
+  animation-delay: 2.2s;
+}
+
+.filter-title-beam-model {
+  animation-delay: 4.4s;
 }
 
 @layer base {

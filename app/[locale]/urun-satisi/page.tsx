@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
 export default async function UrunSatisiPage({
   searchParams
 }: {
-  searchParams: Promise<{ category?: string; brand?: string; q?: string; part?: string }>;
+  searchParams: Promise<{ category?: string; brand?: string; q?: string; part?: string; model?: string }>;
 }) {
   const params = await searchParams;
   const category = params?.category;
@@ -31,6 +31,7 @@ export default async function UrunSatisiPage({
       initialBrand={brand}
       initialSearch={q}
       initialPart={part}
+      initialModel={params?.model}
     />
   );
 }
