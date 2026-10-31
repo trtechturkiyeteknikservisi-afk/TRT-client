@@ -4,13 +4,15 @@ import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import axios from 'axios';
 import { useTheme } from 'next-themes';
-import { Sun, Moon, X, Menu, ChevronDown, Smartphone, Laptop, Watch, TabletIcon as Tablet, Gavel, Lock, ShieldCheck, FileText, Truck, Wrench, Layers, ShoppingBag } from 'lucide-react';
+import { Sun, Moon, X, Menu, ChevronDown, Smartphone, Laptop, Watch, TabletIcon as Tablet, Gavel, Lock, ShieldCheck, FileText, Truck, Wrench, Layers, ShoppingBag, MapPin } from 'lucide-react';
 import { useTranslations, useLocale } from 'next-intl';
+import { CurrencySelector } from './currency-context';
 import { Link, usePathname, useRouter } from '@/i18n/routing';
 import { cn } from '@/lib/utils';
 import { AppleHeadphonesIcon, RobotVacuumIcon } from './social-icons';
 import { useStore } from './store-context';
 import { getLocalizedUrl, getLocalizedPath } from '@/lib/localized-routes';
+import { areasLabel } from '@/lib/service-areas';
 
 export function Header() {
   const t = useTranslations('Header');
@@ -37,6 +39,7 @@ export function Header() {
     { name: t('watch_repair'), href: getLocalizedPath('/services/watch', locale), internal: '/services/watch', icon: Watch },
     { name: t('tablet_repair'), href: getLocalizedPath('/services/tablet', locale), internal: '/services/tablet', icon: Tablet },
     { name: t('headphones_repair'), href: getLocalizedPath('/services/kulaklik', locale), internal: '/services/kulaklik', icon: AppleHeadphonesIcon },
+    { name: areasLabel(locale), href: getLocalizedPath('/service-areas', locale), internal: '/service-areas', icon: MapPin },
     { name: t('pricing'), href: getLocalizedPath('/urunler', locale), internal: '/urunler', icon: Wrench },
   ];
 
@@ -75,6 +78,10 @@ export function Header() {
             };
           });
 
+          activeList.push({
+            name: areasLabel(locale), href: getLocalizedPath('/service-areas', locale),
+            internal: '/service-areas', icon: MapPin, customIcon: undefined
+          });
           // Append pricing at the end of the services dropdown
           activeList.push({
             name: t('pricing'),
@@ -417,6 +424,7 @@ export function Header() {
             </button>
 
             {/* Language Switcher */}
+            <CurrencySelector className="hidden sm:flex" />
             <div className="flex items-center bg-muted/50 rounded-lg p-0.5 border border-border flex-shrink-0">
               {[
                 { code: 'en', label: 'En', flag: 'gb' },
@@ -465,6 +473,10 @@ export function Header() {
       {isMenuOpen && (
           <div className="xl:hidden border-t bg-background max-h-[calc(100vh-4rem)] overflow-y-auto animate-in fade-in slide-in-from-top-1 duration-150">
             <div className="space-y-3 px-4 pb-6 pt-4">
+              <div className="flex items-center justify-between gap-3 border-b border-border/50 pb-3 sm:hidden">
+                <span className="text-sm font-bold">{locale === 'ar' ? 'عملة عرض الأسعار' : locale === 'en' ? 'Display currency' : 'Fiyat para birimi'}</span>
+                <CurrencySelector />
+              </div>
               {/* Mobile Cart Button if has items */}
               {cartCount > 0 && (
                 <div className="pb-2 border-b border-border/50">

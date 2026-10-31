@@ -1,6 +1,8 @@
+import { pageTitle } from '@/lib/site-metadata';
 import { Metadata } from "next";
 import { Hero } from "@/components/hero";
 import { HomeSections } from "@/components/home-sections";
+import { ServiceAreasCallout } from '@/components/service-areas-callout';
 import { getTranslations, setRequestLocale } from "next-intl/server";
 
 export function generateStaticParams() {
@@ -23,7 +25,7 @@ export async function generateMetadata({
   });
 
   return {
-    title: t('title'),
+    title: pageTitle(t('title')),
     description: t('description'),
     keywords: t('keywords'),
 
@@ -112,6 +114,7 @@ export default async function Home({
         stats={stats}
         trustBadgeLabel={t_trust('badge_label')}
       />
+      <ServiceAreasCallout locale={locale} />
     </main>
   );
 }

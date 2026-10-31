@@ -15,6 +15,7 @@ export interface StoreProduct {
   specs_en: string;
   specs_ar: string;
   price: number;
+  currency?: string;
   max_price?: number;
   old_price?: number;
   quality?: 'Orijinal' | 'OEM' | 'Muadil' | 'Çıkma' | string;
@@ -222,7 +223,9 @@ export const SPARE_PARTS_MENU = [
   { id: 'toz_torbasi', label_tr: 'Toz Torbası', label_en: 'Dust Bag', label_ar: 'كيس الغبار' },
   { id: 'toz_haznesi', label_tr: 'Toz Haznesi', label_en: 'Dust Bin', label_ar: 'حاوية الغبار' },
   { id: 'su_haznesi', label_tr: 'Su ve Toz Haznesi', label_en: 'Water & Dust Tank', label_ar: 'خزان الماء والغبار' },
-  { id: 'parca_seti', label_tr: 'Yedek Parça Seti', label_en: 'Spare Parts Kit', label_ar: 'طقم قطع غيار' }
+  { id: 'parca_seti', label_tr: 'Yedek Parça Seti', label_en: 'Spare Parts Kit', label_ar: 'طقم قطع غيار' },
+  { id: 'tekerlek', label_tr: 'Tekerlek', label_en: 'Wheel', label_ar: 'العجلات' },
+  { id: 'firca_motoru', label_tr: 'Fırça Motoru', label_en: 'Brush Motor', label_ar: 'محرك الفرشاة' }
 ];
 
 export const IPHONE_SERIES = [

@@ -53,9 +53,10 @@ interface OptionListProps {
   words: Words;
   searchable?: boolean;
   disabledMessage?: string;
+  hrefFor?: (value: string) => string;
 }
 
-function OptionList({ type, label, value, options, allLabel, onChange, words, searchable, disabledMessage }: OptionListProps) {
+function OptionList({ type, label, value, options, allLabel, onChange, words, searchable, disabledMessage, hrefFor }: OptionListProps) {
   const [query, setQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(INITIAL_OPTION_LIMIT);
   const normalizedQuery = normalizeFilterValue(query);
@@ -129,22 +130,22 @@ function OptionList({ type, label, value, options, allLabel, onChange, words, se
             </button>
             {visibleOptions.map(option => {
               const selected = value === option.id;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => onChange(option.id)}
-                  className={cn(
-                    'flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-start text-xs font-bold transition-colors',
-                    selected ? 'bg-[#E11D48] text-white shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                  )}
-                >
-                  <span className="min-w-0 flex-1 truncate" title={option.label}>{option.label}</span>
-                  <span className="shrink-0 text-[10px] tabular-nums opacity-75">{option.count}</span>
-                  {selected && <Check size={14} className="shrink-0" />}
-                </button>
+              const style = cn(
+                'flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-start text-xs font-bold transition-colors',
+                selected ? 'bg-[#E11D48] text-white shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
               );
+              const content = <>
+                <span className="min-w-0 flex-1 truncate" title={option.label}>{option.label}</span>
+                <span className="shrink-0 text-[10px] tabular-nums opacity-75">{option.count}</span>
+                {selected && <Check size={14} className="shrink-0" />}
+              </>;
+              return hrefFor ? (
+                <a key={option.id} href={hrefFor(option.id)} aria-current={selected ? 'page' : undefined} className={style}
+                  onClick={event => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault(); onChange(option.id);
+                  }}>{content}</a>
+              ) : <button key={option.id} type="button" aria-pressed={selected} onClick={() => onChange(option.id)} className={style}>{content}</button>;
             })}
             {filteredOptions.length === 0 && (
               <p className="px-3 py-2 text-[11px] text-muted-foreground">{searchable ? words.noResults : words.noModels}</p>
@@ -176,6 +177,7 @@ interface CatalogFiltersProps {
   models: CatalogOption[];
   onPart: (value: string) => void;
   onBrand: (value: string) => void;
+  brandHref?: (value: string) => string;
   onModel: (value: string) => void;
   onClear: () => void;
   loading: boolean;
@@ -205,7 +207,7 @@ export function CatalogFilters(props: CatalogFiltersProps) {
           <OptionList key={`part-${props.brand}`} type="part" label={words.part} value={props.part} options={props.parts} allLabel={words.allParts} onChange={props.onPart} words={words} />
         )}
         {props.brands.length > 0 && (
-          <OptionList key={`brand-${props.part}`} type="brand" label={words.brand} value={props.brand} options={props.brands} allLabel={words.allBrands} onChange={props.onBrand} words={words} />
+          <OptionList key={`brand-${props.part}`} type="brand" label={words.brand} value={props.brand} options={props.brands} allLabel={words.allBrands} onChange={props.onBrand} hrefFor={props.brandHref} words={words} />
         )}
         {props.brands.length > 0 && (
           <OptionList

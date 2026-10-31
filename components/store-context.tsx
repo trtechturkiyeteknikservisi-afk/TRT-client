@@ -2,6 +2,8 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
+import { useCurrency } from './currency-context';
+import { cartTotalInCurrency } from '@/lib/currency';
 
 export interface CartItem {
   id: string | number;
@@ -10,6 +12,7 @@ export interface CartItem {
   category?: string;
   item_type?: 'cihaz' | 'yedek_parca' | 'aksesuar' | string;
   price: number;
+  currency?: string;
   image: string;
   quality?: string;
   specs?: string;
@@ -44,6 +47,7 @@ const CART_STORAGE_KEY = 'trt_store_cart_v1';
 const FAV_STORAGE_KEY = 'trt_store_favs_v1';
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
+  const { currentCurrency, usdTryRate, trySypRate, usdSypRate } = useCurrency();
   const [cart, setCart] = useState<CartItem[]>([]);
   const [favorites, setFavorites] = useState<(string | number)[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
@@ -93,7 +97,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       );
       if (existingIndex > -1) {
         const next = [...prev];
-        next[existingIndex].quantity += qty;
+        next[existingIndex] = { ...item, quantity: next[existingIndex].quantity + qty };
         return next;
       }
       return [...prev, { ...item, quantity: qty }];
@@ -163,7 +167,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   };
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const cartTotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const cartTotal = cartTotalInCurrency(cart, currentCurrency, { usdTryRate, trySypRate, usdSypRate });
 
   return (
     <StoreContext.Provider

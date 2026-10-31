@@ -5,15 +5,10 @@ import { useTranslations, useLocale } from 'next-intl';
 import axios from 'axios';
 import { 
     ShieldCheck, 
-    Mail, 
-    Phone, 
-    MessageCircle, 
-    User, 
     CheckCircle2, 
     AlertCircle,
     Loader2,
     FileCheck,
-    ArrowLeft,
     X,
     ChevronLeft,
     Download,
@@ -23,6 +18,8 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { usePathname, useRouter } from '@/i18n/routing';
+import { VerificationFields } from '@/components/verification-fields';
+import { formText, type VerificationFormConfig } from '@/lib/verification-form';
 
 const VerificationPage = () => {
     const t = useTranslations('Verification');
@@ -32,7 +29,14 @@ const VerificationPage = () => {
     
     const [loading, setLoading] = useState(false);
     const [success, setSuccess] = useState(false);
+    const [documentSent, setDocumentSent] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [formConfig, setFormConfig] = useState<VerificationFormConfig | null>(null);
+    const [formVersion, setFormVersion] = useState('');
+    const [configLoading, setConfigLoading] = useState(true);
+    const [configError, setConfigError] = useState(false);
+    const [needsRefresh, setNeedsRefresh] = useState(false);
+    const [answers, setAnswers] = useState<Record<string,string | boolean>>({});
     
     const [kvkkAccepted, setKvkkAccepted] = useState(false);
     const [termsAccepted, setTermsAccepted] = useState(false);
@@ -49,6 +53,19 @@ const VerificationPage = () => {
         phone: '',
         email: ''
     });
+
+    const loadForm = async () => {
+        setConfigLoading(true); setConfigError(false);
+        try {
+            const response = await axios.get(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api'}/verify/form`);
+            const data = response.data as { content: VerificationFormConfig; version: string };
+            if (!data.content || !Array.isArray(data.content.fields) || typeof data.version !== 'string') throw new Error('Invalid form');
+            setFormConfig(data.content); setFormVersion(data.version); setNeedsRefresh(false);
+            setKvkkAccepted(false); setTermsAccepted(false); setError(null);
+        } catch { setConfigError(true); }
+        finally { setConfigLoading(false); }
+    };
+    useEffect(() => { void loadForm(); }, []);
 
     useEffect(() => {
         const fetchPolicies = async () => {
@@ -91,16 +108,12 @@ const VerificationPage = () => {
         router.replace(pathname, { locale: newLocale });
     };
 
-    const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const { name, value } = e.target;
-        setFormData(prev => ({ ...prev, [name]: value }));
-    };
-
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         
-        // Validation: At least one of (email, whatsapp, phone) must be filled
-        if (!formData.email && !formData.whatsapp && !formData.phone) {
+        if (!formConfig || configLoading || configError || needsRefresh) return;
+        if (!kvkkAccepted || !termsAccepted) return;
+        if (!formConfig.fields.some(field => field.enabled && ['phone','whatsapp','email'].includes(field.id) && formData[field.id as keyof typeof formData]?.trim())) {
             setError(locale === 'ar' ? 'يرجى ملء وسيلة تواصل واحدة على الأقل (واتساب، هاتف، أو بريد إلكتروني).' : locale === 'tr' ? 'Lütfen en az bir iletişim kanalı doldurun (WhatsApp, Telefon veya E-posta).' : 'Please fill in at least one contact method (WhatsApp, Phone, or Email).');
             return;
         }
@@ -112,14 +125,20 @@ const VerificationPage = () => {
             const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
             const response = await axios.post(`${apiUrl}/verify/submit`, {
                 ...formData,
-                agreedToTerms: true // Both checkboxes are required in UI anyway
+                agreedToTerms: kvkkAccepted && termsAccepted,
+                consents: { kvkk: kvkkAccepted, terms: termsAccepted },
+                formVersion, answers, locale
             });
             if (response.status === 201) {
+                setDocumentSent((response.data as { data?: { status?: string } }).data?.status === 'sent');
                 setSuccess(true);
             }
         } catch (err: any) {
             console.error('Submission error:', err);
-            setError(t('error_desc'));
+            if (err?.response?.status === 409) {
+                setNeedsRefresh(true);
+                setError(locale === 'ar' ? 'تم تحديث النموذج. اضغط تحديث النموذج وراجع الحقول والموافقات قبل الإرسال.' : locale === 'tr' ? 'Form güncellendi. Formu yenileyip alanları ve onayları kontrol edin.' : 'The form changed. Refresh it and review the fields and consents before submitting.');
+            } else setError(t('error_desc'));
         } finally {
             setLoading(false);
         }
@@ -140,7 +159,11 @@ const VerificationPage = () => {
                         </div>
                         <h1 className="text-3xl font-black mb-4 tracking-tighter uppercase leading-tight">{t('success_title')}</h1>
                         <p className="text-gray-400 text-lg leading-relaxed mb-8">
-                            {t('success_desc')}
+                            {documentSent ? t('success_desc') : locale === 'ar'
+                                ? 'تم تسجيل طلبك وبياناتك بنجاح. سيتابع الفريق طلبك عبر وسيلة التواصل التي أدخلتها.'
+                                : locale === 'tr'
+                                    ? 'Talebiniz ve bilgileriniz kaydedildi. Ekibimiz belirttiğiniz iletişim kanalı üzerinden talebinizi takip edecek.'
+                                    : 'Your request and details were saved. Our team will follow up using the contact method you provided.'}
                         </p>
                         <button 
                             onClick={() => router.push('/')}
@@ -203,99 +226,23 @@ const VerificationPage = () => {
                             <ShieldCheck className="w-8 h-8 text-white" />
                         </motion.div>
                         <h1 className="text-2xl sm:text-3xl font-black text-white mb-3 tracking-tighter uppercase leading-[1.1]">
-                            {t('title')}
+                            {formConfig ? formText(formConfig.title,locale) : t('title')}
                         </h1>
                         <p className="text-gray-500 text-[10px] font-bold uppercase tracking-[0.1em] max-w-xs">
-                            {t('subtitle')}
+                            {formConfig ? formText(formConfig.description,locale) : t('subtitle')}
                         </p>
                     </div>
 
                     <form onSubmit={handleSubmit} className="space-y-4">
-                        {/* Name Field */}
-                        <div className="space-y-1.5">
-                            <label className="text-[10px] font-black text-red-500 uppercase tracking-widest ml-2">
-                                {t('form_name')}
-                            </label>
-                            <div className="flex items-center bg-white/5 border border-white/5 rounded-xl focus-within:border-red-600/50 transition-all duration-300">
-                                <div className="p-3.5 text-gray-600">
-                                    <User className="w-5 h-5" />
-                                </div>
-                                <input 
-                                    type="text"
-                                    name="name"
-                                    required
-                                    value={formData.name}
-                                    onChange={handleChange}
-                                    className="w-full bg-transparent border-none text-white p-3.5 pr-1 focus:ring-0 outline-none placeholder:text-gray-700 text-sm font-bold"
-                                    placeholder={tContact('name_placeholder')}
-                                />
-                            </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            {/* WhatsApp Field */}
-                            <div className="space-y-1.5">
-                                <label className="text-[10px] font-black text-red-500 uppercase tracking-widest ml-2">
-                                    {t('form_whatsapp')}
-                                </label>
-                                <div className="flex items-center bg-white/5 border border-white/5 rounded-xl focus-within:border-red-600/50 transition-all duration-300">
-                                    <div className="p-3.5 text-gray-600">
-                                        <MessageCircle className="w-5 h-5" />
-                                    </div>
-                                    <input 
-                                        type="tel"
-                                        name="whatsapp"
-                                        value={formData.whatsapp}
-                                        onChange={handleChange}
-                                        className="w-full bg-transparent border-none text-white p-3.5 pr-1 focus:ring-0 outline-none text-sm font-bold"
-                                        placeholder="05xxxx"
-                                    />
-                                </div>
-                            </div>
-
-                            {/* Phone Field */}
-                            <div className="space-y-1.5">
-                                <label className="text-[10px] font-black text-red-500 uppercase tracking-widest ml-2">
-                                    {t('form_phone')}
-                                </label>
-                                <div className="flex items-center bg-white/5 border border-white/5 rounded-xl focus-within:border-red-600/50 transition-all duration-300">
-                                    <div className="p-3.5 text-gray-600">
-                                        <Phone className="w-5 h-5" />
-                                    </div>
-                                    <input 
-                                        type="tel"
-                                        name="phone"
-                                        value={formData.phone}
-                                        onChange={handleChange}
-                                        className="w-full bg-transparent border-none text-white p-3.5 pr-1 focus:ring-0 outline-none text-sm font-bold"
-                                        placeholder="05xxxx"
-                                    />
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Email Field */}
-                        <div className="space-y-1.5">
-                            <label className="text-[10px] font-black text-red-500 uppercase tracking-widest ml-2">
-                                {t('form_email')}
-                            </label>
-                            <div className="flex items-center bg-white/5 border border-white/5 rounded-xl focus-within:border-red-600/50 transition-all duration-300">
-                                <div className="p-3.5 text-gray-600">
-                                    <Mail className="w-5 h-5" />
-                                </div>
-                                <input 
-                                    type="email"
-                                    name="email"
-                                    value={formData.email}
-                                    onChange={handleChange}
-                                    className="w-full bg-transparent border-none text-white p-3.5 pr-1 focus:ring-0 outline-none text-sm font-bold"
-                                    placeholder="example@gmail.com"
-                                />
-                            </div>
-                            <p className="text-[10px] text-gray-500 font-bold px-2">
-                                {t('delivery_note')}
-                            </p>
-                        </div>
+                        {configLoading && <p className="text-sm text-gray-400"><Loader2 className="inline animate-spin" size={16} /> {locale === 'ar' ? 'جارٍ تحميل النموذج...' : locale === 'tr' ? 'Form yükleniyor...' : 'Loading form...'}</p>}
+                        {(configError || needsRefresh) && <div className="space-y-2 rounded-xl border border-red-600/30 p-3 text-xs text-red-400">
+                            {configError && <p>{locale === 'ar' ? 'تعذر تحميل النموذج. أعد المحاولة قبل الإرسال.' : locale === 'tr' ? 'Form yüklenemedi. Göndermeden önce tekrar deneyin.' : 'Unable to load the form. Retry before submitting.'}</p>}
+                            <button type="button" onClick={() => void loadForm()} className="font-bold underline">{locale === 'ar' ? 'تحديث النموذج' : locale === 'tr' ? 'Formu yenile' : 'Refresh form'}</button>
+                        </div>}
+                        {formConfig && <VerificationFields config={formConfig} locale={locale} core={formData} answers={answers}
+                            onCoreChange={(id,value) => setFormData(previous => ({ ...previous, [id]: value }))}
+                            onAnswerChange={(id,value) => setAnswers(previous => ({ ...previous, [id]: value }))} />}
+                        <p className="px-1 text-[10px] font-bold text-gray-500">{t('delivery_note')}</p>
 
                         {/* KVKK Checkbox */}
                         <div className="flex items-start gap-3 py-0.5 px-1 group">
@@ -380,7 +327,7 @@ const VerificationPage = () => {
                             </button>
                             <button 
                                 type="submit"
-                                disabled={loading || !kvkkAccepted || !termsAccepted}
+                                disabled={loading || configLoading || configError || needsRefresh || !formConfig || !kvkkAccepted || !termsAccepted}
                                 className="grow group relative bg-red-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-black text-xs py-4 rounded-xl transition-all duration-300 shadow-2xl shadow-red-600/20 overflow-hidden active:scale-[0.98] cursor-pointer"
                             >
                                 <div className="flex items-center justify-center gap-3 relative z-10">
@@ -389,7 +336,7 @@ const VerificationPage = () => {
                                     ) : (
                                         <>
                                             <FileCheck className="w-5 h-5" />
-                                            <span className="uppercase tracking-widest">{t('form_submit')}</span>
+                                            <span className="uppercase tracking-widest">{formConfig ? formText(formConfig.submitLabel,locale) : t('form_submit')}</span>
                                         </>
                                     )}
                                 </div>

@@ -14,6 +14,10 @@ import { useRouter } from '@/i18n/routing';
 import toast from 'react-hot-toast';
 import dynamic from 'next/dynamic';
 import { SPARE_PARTS_MENU, STORE_CATEGORIES } from '@/lib/store-data';
+import { normalizeCurrency, defaultProductCurrency } from '@/lib/currency';
+import { useSettings } from '@/components/settings-provider';
+import { matchesProductSearch, productReference } from '@/lib/product-reference';
+import { isProductType, type ProductType } from '@/lib/product-types';
 
 const JoditEditor = dynamic(() => import('@/components/JoditEditor'), { ssr: false });
 
@@ -35,7 +39,7 @@ interface PricingItem {
   category_name_tr?: string;
   category_name_en?: string;
   category_name_ar?: string;
-  item_type?: 'cihaz' | 'yedek_parca' | 'aksesuar' | 'servis';
+  item_type?: string;
   part_type?: string;
   specs_tr?: string;
   specs_en?: string;
@@ -43,6 +47,7 @@ interface PricingItem {
   series: string;
   compatible_models?: string[];
   catalog_part_type?: string;
+  catalog_part_type_needs_review?: boolean;
   model_name: string;
   service_slug: string;
   service_name_tr: string;
@@ -79,14 +84,14 @@ const dict = {
     load_defaults: "تحميل القوالب الافتراضية",
     load_defaults_tooltip: "تحميل وتثبيت قائمة أسعار الكتالوج الشاملة لجميع موديلات iPhone و Samsung",
     add_new_model: "إضافة منتج جديد +",
-    search_placeholder: "ابحث باسم الموديل أو الفئة أو الماركة (مثال: iPhone 16, S24, 15 Pro)...",
+    search_placeholder: "ابحث برقم المنتج أو الاسم أو الماركة (مثال: #123، iPhone 16)...",
     all_brands: "جميع الماركات",
     all_branches: "جميع الفروع والأقسام",
-    all_services: "جميع الخدمات",
+    all_services: "جميع المنتجات والقطع",
     th_model_series: "الموديل والفئة والصورة",
     th_brand: "الماركة",
     th_branch: "الفرع الرئيسي",
-    th_service: "الخدمة / القطعة",
+    th_service: "المنتج / القطعة",
     th_base_price: "السعر الأساسي",
     th_qualities: "الصور والمواصفات",
     th_warranty: "الضمان الرسمي",
@@ -113,15 +118,15 @@ const dict = {
     set_as_main_btn: "تعيين كرئيسية",
     no_images_yet: "لم يتم رفع أي صور بعد. ستظهر صورة افتراضية للمنتج.",
     label_main_branch: "الفرع الرئيسي / القسم العام",
-    select_branch_placeholder: "-- اختر الفرع الرئيسي للخدمة --",
+    select_branch_placeholder: "-- اختر قسم المنتج --",
     new_branch_option: "+ إنشاء فرع رئيسي جديد",
     custom_branch_box_title: "بيانات الفرع الرئيسي الجديد",
     label_branch_ar: "اسم الفرع (عربي)",
     label_branch_tr: "اسم الفرع (تركي)",
     label_branch_en: "اسم الفرع (إنجليزي)",
-    placeholder_branch_ar: "مثال: صيانة الهواتف، صيانة اللابتوب، المكانس، شاشات...",
-    placeholder_branch_tr: "Örn: Telefon Tamiri, Laptop Tamiri, Süpürge...",
-    placeholder_branch_en: "e.g. Phone Repair, Laptop Repair, Vacuums...",
+    placeholder_branch_ar: "مثال: الهواتف، اللابتوب، المكانس، الشاشات...",
+    placeholder_branch_tr: "Örn: Telefon, Laptop, Süpürge...",
+    placeholder_branch_en: "e.g. Phones, Laptops, Vacuums...",
     branch_name_required: "يرجى تحديد أو كتابة اسم الفرع الرئيسي.",
     label_brand: "الماركة",
     placeholder_brand: "مثال: Apple, Samsung, Xiaomi",
@@ -129,13 +134,13 @@ const dict = {
     placeholder_series: "مثال: فئة iPhone 16",
     label_model: "اسم الموديل",
     placeholder_model: "مثال: iPhone 16 Pro Max",
-    label_service_type: "اسم الخدمة أو نوع العطل / المنتج",
-    label_service_tr: "اسم الخدمة / المنتج (تركي - TR)",
-    label_service_en: "اسم الخدمة / المنتج (إنجليزي - EN)",
-    label_service_ar: "اسم الخدمة / المنتج (عربي - AR)",
+    label_service_type: "اسم المنتج أو القطعة",
+    label_service_tr: "اسم المنتج (تركي - TR)",
+    label_service_en: "اسم المنتج (إنجليزي - EN)",
+    label_service_ar: "اسم المنتج (عربي - AR)",
     label_base_price: "السعر الأساسي (₺)",
-    label_duration: "مدة الصيانة",
-    placeholder_duration: "مثال: 30 دقيقة",
+    label_duration: "مدة تجهيز الطلب",
+    placeholder_duration: "مثال: يوم عمل",
     label_warranty: "مدة الضمان",
     placeholder_warranty: "مثال: ضمان 6 أشهر",
     specs_section_title: "المواصفات الفنية للمنتج",
@@ -171,7 +176,7 @@ const dict = {
     delete_error: "فشلت عملية الحذف.",
     seed_confirm: "هل ترغب في تحميل وتثبيت قائمة أسعار الكتالوج الافتراضية؟",
     seed_confirm_title: "تحميل الكتالوج الافتراضي",
-    seed_confirm_desc: "هل ترغب في تحميل وتثبيت قائمة أسعار وموديلات الكتالوج الافتراضية في قاعدة البيانات؟",
+    seed_confirm_desc: "يمكن تحميل القوالب فقط عندما يكون الكتالوج فارغًا. لن يتم استبدال أو حذف أي منتجات موجودة.",
     seed_confirm_btn: "نعم، تحميل وتثبيت",
     seed_success: "تم تحميل الأسعار الافتراضية بنجاح!",
     seed_error: "حدث خطأ أثناء تحميل الأسعار الافتراضية.",
@@ -194,14 +199,14 @@ const dict = {
     load_defaults: "Load Default Catalog",
     load_defaults_tooltip: "Loads and initializes default prices for iPhone, Samsung, and other models",
     add_new_model: "Add New Product +",
-    search_placeholder: "Search by model name, series or brand (e.g. 15 Pro, S24, iPhone 16)...",
+    search_placeholder: "Search by product ID, name or brand (e.g. #123, iPhone 16)...",
     all_brands: "All Brands",
     all_branches: "All Main Branches",
-    all_services: "All Services",
+    all_services: "All Products & Parts",
     th_model_series: "Model, Series & Photo",
     th_brand: "Brand",
     th_branch: "Main Branch",
-    th_service: "Service / Operation",
+    th_service: "Product / Part",
     th_base_price: "Starting Price",
     th_qualities: "Photos & Specs",
     th_warranty: "Official Warranty",
@@ -234,9 +239,9 @@ const dict = {
     label_branch_ar: "Branch Name (AR)",
     label_branch_tr: "Branch Name (TR)",
     label_branch_en: "Branch Name (EN)",
-    placeholder_branch_ar: "e.g. Phone Repair, Laptop Repair, Vacuums...",
-    placeholder_branch_tr: "Örn: Telefon Tamiri, Laptop Tamiri, Süpürge...",
-    placeholder_branch_en: "e.g. Phone Repair, Laptop Repair, Vacuums...",
+    placeholder_branch_ar: "e.g. Phones, Laptops, Vacuums...",
+    placeholder_branch_tr: "Örn: Telefon, Laptop, Süpürge...",
+    placeholder_branch_en: "e.g. Phones, Laptops, Vacuums...",
     branch_name_required: "Please select or enter the main branch name.",
     label_brand: "Brand",
     placeholder_brand: "e.g. Apple, Samsung, Xiaomi",
@@ -244,13 +249,13 @@ const dict = {
     placeholder_series: "e.g. iPhone 16 Series",
     label_model: "Model Name",
     placeholder_model: "e.g. iPhone 16 Pro Max",
-    label_service_type: "Service / Operation / Product Name",
-    label_service_tr: "Service Name (TR)",
-    label_service_en: "Service Name (EN)",
-    label_service_ar: "Service Name (AR)",
+    label_service_type: "Product / Part Name",
+    label_service_tr: "Product Name (TR)",
+    label_service_en: "Product Name (EN)",
+    label_service_ar: "Product Name (AR)",
     label_base_price: "Starting Price (₺)",
-    label_duration: "Repair Duration",
-    placeholder_duration: "e.g. 30 Minutes",
+    label_duration: "Order Preparation Time",
+    placeholder_duration: "e.g. 1 business day",
     label_warranty: "Warranty Period",
     placeholder_warranty: "e.g. 6 Months Warranty",
     specs_section_title: "Technical Specifications",
@@ -286,7 +291,7 @@ const dict = {
     delete_error: "Failed to delete record.",
     seed_confirm: "Do you want to load the default pricing catalog?",
     seed_confirm_title: "Load Default Catalog",
-    seed_confirm_desc: "Do you want to load and initialize the default pricing catalog models into the database?",
+    seed_confirm_desc: "Defaults can only be loaded into an empty catalog. Existing products will never be replaced or deleted.",
     seed_confirm_btn: "Yes, Load Defaults",
     seed_success: "Default prices loaded successfully!",
     seed_error: "Error loading default prices.",
@@ -309,14 +314,14 @@ const dict = {
     load_defaults: "Varsayılanları Yükle",
     load_defaults_tooltip: "iPhone 16, 15, 14, 13, Samsung S24 gibi modelleri hazır yükler",
     add_new_model: "Yeni Ürün / Model Ekle +",
-    search_placeholder: "Model adı, seri veya marka ile ara (örn: 15 Pro, S24, iPhone 16)...",
+    search_placeholder: "Ürün numarası, adı veya marka ile ara (örn: #123, iPhone 16)...",
     all_brands: "Tüm Markalar",
     all_branches: "Tüm Ana Branşlar",
-    all_services: "Tüm Hizmetler",
+    all_services: "Tüm Ürünler ve Parçalar",
     th_model_series: "Model, Seri & Görsel",
     th_brand: "Marka",
     th_branch: "Ana Branş",
-    th_service: "Hizmet / İşlem",
+    th_service: "Ürün / Parça",
     th_base_price: "Başlangıç Fiyatı",
     th_qualities: "Görseller & Özellikler",
     th_warranty: "Resmi Garanti",
@@ -349,9 +354,9 @@ const dict = {
     label_branch_ar: "Branş Adı (AR)",
     label_branch_tr: "Branş Adı (TR)",
     label_branch_en: "Branş Adı (EN)",
-    placeholder_branch_ar: "Örn: صيانة الهواتف، صيانة اللابتوب، المكانس...",
-    placeholder_branch_tr: "Örn: Telefon Tamiri, Laptop Tamiri, Süpürge...",
-    placeholder_branch_en: "e.g. Phone Repair, Laptop Repair, Vacuums...",
+    placeholder_branch_ar: "مثال: الهواتف، اللابتوب، المكانس...",
+    placeholder_branch_tr: "Örn: Telefon, Laptop, Süpürge...",
+    placeholder_branch_en: "e.g. Phones, Laptops, Vacuums...",
     branch_name_required: "Lütfen bir ana branş seçin veya girin.",
     label_brand: "Marka",
     placeholder_brand: "Örn: Apple, Samsung",
@@ -359,13 +364,13 @@ const dict = {
     placeholder_series: "Örn: iPhone 16 Serisi",
     label_model: "Model Adı",
     placeholder_model: "Örn: iPhone 16 Pro Max",
-    label_service_type: "Hizmet / İşlem / Ürün Adı",
-    label_service_tr: "Hizmet / Ürün Adı (TR)",
-    label_service_en: "Service Name (EN)",
-    label_service_ar: "اسم الخدمة / المنتج (AR)",
+    label_service_type: "Ürün / Parça / Ürün Adı",
+    label_service_tr: "Ürün Adı (TR)",
+    label_service_en: "Product Name (EN)",
+    label_service_ar: "اسم المنتج (AR)",
     label_base_price: "Başlangıç Fiyatı (₺)",
-    label_duration: "Tamir Süresi",
-    placeholder_duration: "Örn: 30 Dakika",
+    label_duration: "Sipariş Hazırlama Süresi",
+    placeholder_duration: "Örn: 1 iş günü",
     label_warranty: "Garanti Süresi",
     placeholder_warranty: "Örn: 6 Ay Garanti",
     specs_section_title: "Teknik Özellikler",
@@ -401,7 +406,7 @@ const dict = {
     delete_error: "Silme işlemi başarısız oldu.",
     seed_confirm: "Varsayılan katalog fiyatlarını yüklemek istiyor musunuz?",
     seed_confirm_title: "Varsayılan Kataloğu Yükle",
-    seed_confirm_desc: "Varsayılan katalog fiyatlarını ve modellerini veritabanına yüklemek istiyor musunuz?",
+    seed_confirm_desc: "Şablonlar yalnızca boş kataloğa yüklenebilir. Mevcut ürünler değiştirilmez veya silinmez.",
     seed_confirm_btn: "Evet, Yükle",
     seed_success: "Varsayılan fiyatlar yüklendi!",
     seed_error: "Varsayılanlar yüklenirken hata oluştu.",
@@ -420,12 +425,12 @@ const dict = {
 };
 
 export default function AdminPricingPage() {
+  const { settings, loading: settingsLoading } = useSettings();
   const locale = (useLocale() as 'ar' | 'en' | 'tr') || 'tr';
   const d = dict[locale] || dict.tr;
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [items, setItems] = useState<PricingItem[]>([]);
-  const [systemServices, setSystemServices] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -435,7 +440,6 @@ export default function AdminPricingPage() {
   const [selectedService, setSelectedService] = useState('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isClearAllModalOpen, setIsClearAllModalOpen] = useState(false);
-  const [isSeedModalOpen, setIsSeedModalOpen] = useState(false);
   const [deletingItem, setDeletingItem] = useState<PricingItem | null>(null);
   const [editingItem, setEditingItem] = useState<PricingItem | null>(null);
 
@@ -499,12 +503,13 @@ export default function AdminPricingPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
   const [selectedTypeFilter, setSelectedTypeFilter] = useState('all');
+  const [selectedPartFilter, setSelectedPartFilter] = useState('all');
 
   const [form, setForm] = useState({
     brand: 'Apple',
     device_type: 'phone',
-    item_type: 'yedek_parca' as 'cihaz' | 'yedek_parca' | 'aksesuar' | 'servis',
-    part_type: 'ekran',
+    item_type: 'yedek_parca' as ProductType | '',
+    part_type: '',
     specs_tr: '',
     specs_en: '',
     specs_ar: '',
@@ -520,10 +525,10 @@ export default function AdminPricingPage() {
     service_name_tr: '',
     service_name_en: '',
     service_name_ar: '',
-    base_price: 1000,
+    base_price: 0,
     max_price: 0,
-    currency: '₺',
-    duration: '30 Dakika',
+    currency: defaultProductCurrency(settings),
+    duration: '',
     warranty: '6 Ay Garanti',
     is_popular: false,
     in_stock: true,
@@ -559,20 +564,6 @@ export default function AdminPricingPage() {
       }
     } finally {
       setLoading(false);
-    }
-  };
-
-  const fetchSystemServices = async () => {
-    try {
-      const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_BASE}/content/services/admin-all`, {
-        headers: { Authorization: `Bearer ${token}` }
-      }).catch(() => axios.get(`${API_BASE}/content/services`));
-      if (Array.isArray(res.data)) {
-        setSystemServices(res.data);
-      }
-    } catch (err) {
-      console.error('Error fetching system services:', err);
     }
   };
 
@@ -627,8 +618,9 @@ export default function AdminPricingPage() {
     });
 
     items.forEach(item => {
-      if (item.part_type && item.part_type.trim()) {
-        const slug = item.part_type.trim();
+      const part = item.catalog_part_type ?? item.part_type;
+      if (part && part.trim()) {
+        const slug = part.trim();
         const slugLower = slug.toLowerCase();
         if (!map.has(slugLower)) {
           map.set(slugLower, { slug, label: slug });
@@ -641,7 +633,6 @@ export default function AdminPricingPage() {
 
   useEffect(() => {
     fetchItems();
-    fetchSystemServices();
     
     // Fetch dynamic category cards from settings
     const fetchCategoryCards = async () => {
@@ -663,21 +654,25 @@ export default function AdminPricingPage() {
   // Reset pagination on filter change
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, selectedBrand, selectedBranch, selectedService, selectedTypeFilter, pageSize]);
+  }, [search, selectedBrand, selectedBranch, selectedService, selectedTypeFilter, selectedPartFilter, pageSize]);
 
   const handleOpenAdd = () => {
+    if (settingsLoading) {
+      toast(locale === 'ar' ? 'جارٍ تحميل إعدادات المنتجات، حاول بعد لحظة.' : locale === 'en' ? 'Loading product settings. Please try again shortly.' : 'Ürün ayarları yükleniyor. Lütfen kısa süre sonra tekrar deneyin.');
+      return;
+    }
     setEditingItem(null);
     setIsCustomBranch(false);
     setCustomBranch({ ar: '', tr: '', en: '' });
     setIsCustomPartType(false);
 
-    const firstBranch = availableBranches[0] || { slug: 'phone', name_ar: 'صيانة الهواتف', name_tr: 'Telefon Tamiri', name_en: 'Phone Repair' };
+    const firstBranch = availableBranches[0] || { slug: 'phone', name_ar: 'الهواتف', name_tr: 'Telefon', name_en: 'Phones' };
 
     setForm({
       brand: 'Apple',
       device_type: firstBranch.slug,
       item_type: 'yedek_parca',
-      part_type: 'ekran',
+      part_type: '',
       specs_tr: '',
       specs_en: '',
       specs_ar: '',
@@ -693,10 +688,10 @@ export default function AdminPricingPage() {
       service_name_tr: '',
       service_name_en: '',
       service_name_ar: '',
-      base_price: 1000,
+      base_price: 0,
       max_price: 0,
-      currency: '₺',
-      duration: locale === 'ar' ? '30 دقيقة' : locale === 'en' ? '30 Minutes' : '30 Dakika',
+      currency: defaultProductCurrency(settings),
+      duration: '',
       warranty: locale === 'ar' ? 'ضمان 6 أشهر' : locale === 'en' ? '6 Months Warranty' : '6 Ay Garanti',
       is_popular: false,
       in_stock: true,
@@ -736,7 +731,7 @@ export default function AdminPricingPage() {
       });
     }
 
-    const partType = (item.catalog_part_type || item.part_type || '').trim();
+    const partType = item.catalog_part_type_needs_review ? '' : (item.catalog_part_type ?? item.part_type ?? '').trim();
     const isStandardPart = defaultPartTypes.some(p => p.slug.toLowerCase() === partType.toLowerCase());
     setIsCustomPartType(!isStandardPart && Boolean(partType));
 
@@ -747,8 +742,8 @@ export default function AdminPricingPage() {
     setForm({
       brand: item.brand,
       device_type: item.device_type || 'phone',
-      item_type: item.item_type || 'yedek_parca',
-      part_type: item.catalog_part_type || item.part_type || 'ekran',
+      item_type: isProductType(item.item_type) ? item.item_type : item.item_type ? '' : 'yedek_parca',
+      part_type: partType,
       specs_tr: item.specs_tr || '',
       specs_en: item.specs_en || '',
       specs_ar: item.specs_ar || '',
@@ -766,7 +761,7 @@ export default function AdminPricingPage() {
       service_name_ar: item.service_name_ar || '',
       base_price: item.base_price,
       max_price: item.max_price || 0,
-      currency: item.currency,
+      currency: normalizeCurrency(item.currency),
       duration: item.duration,
       warranty: item.warranty,
       is_popular: item.is_popular,
@@ -777,7 +772,7 @@ export default function AdminPricingPage() {
       notes_ar: item.notes_ar || '',
       image_url: existingImages[0] || item.image_url || '',
       images: existingImages,
-      quality_options: [],
+      quality_options: Array.isArray(item.quality_options) ? item.quality_options : [],
       show_badge: item.show_badge !== false && (item as any).show_badge !== 0,
       badge_text_ar: item.badge_text_ar ?? 'أصلي',
       badge_text_tr: item.badge_text_tr ?? 'Orijinal',
@@ -908,6 +903,19 @@ export default function AdminPricingPage() {
       return;
     }
 
+    if (!isProductType(form.item_type)) {
+      toast.error(locale === 'ar' ? 'اختر نوع المنتج: جهاز أو قطعة غيار أو إكسسوار' : locale === 'en' ? 'Choose a device, spare part or accessory' : 'Cihaz, yedek parça veya aksesuar seçin');
+      return;
+    }
+    if (form.item_type !== 'cihaz' && !form.part_type.trim()) {
+      toast.error(locale === 'ar' ? 'اختر نوع القطعة قبل حفظ المنتج' : locale === 'en' ? 'Select a part type before saving' : 'Kaydetmeden önce parça türünü seçin');
+      return;
+    }
+    if (form.max_price > 0 && form.max_price < form.base_price) {
+      toast.error(locale === 'ar' ? 'السعر الأقصى يجب ألا يقل عن السعر الأساسي' : locale === 'en' ? 'Maximum price cannot be below the base price' : 'Maksimum fiyat temel fiyattan düşük olamaz');
+      return;
+    }
+
     const modelName = form.model_name.trim();
     const brandName = form.brand.trim() || 'General';
 
@@ -950,7 +958,8 @@ export default function AdminPricingPage() {
     const payload = {
       ...form,
       item_type: determinedItemType,
-      part_type: form.part_type || 'ekran',
+      part_type: determinedItemType === 'cihaz' ? null : form.part_type.trim(),
+      part_type_explicit: true,
       max_price: form.max_price && form.max_price > 0 ? form.max_price : null,
       specs_ar: form.specs_ar || '',
       specs_tr: form.specs_tr || '',
@@ -990,27 +999,6 @@ export default function AdminPricingPage() {
         toast.success(d.add_success);
       }
 
-      // If a custom branch was created, optionally save it as a system service
-      if (isCustomBranch) {
-        try {
-          await axios.post(`${API_BASE}/content/services`, {
-            slug: branchSlug,
-            title_ar: branchNameAr,
-            title_tr: branchNameTr,
-            title_en: branchNameEn,
-            description_ar: `خدمات ومنتجات قسم ${branchNameAr}`,
-            description_tr: `${branchNameTr} hizmetleri ve ürünleri`,
-            description_en: `${branchNameEn} services and products`,
-            icon: 'Layers',
-            is_active: true,
-            sort_order: availableBranches.length + 1
-          }, {
-            headers: { Authorization: `Bearer ${token}` }
-          }).catch(() => {});
-          fetchSystemServices();
-        } catch (e) {}
-      }
-
       setIsModalOpen(false);
       fetchItems();
     } catch (err) {
@@ -1035,24 +1023,6 @@ export default function AdminPricingPage() {
     } catch (err) {
       console.error('Error deleting pricing:', err);
       toast.error(d.delete_error);
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleSeedDefaults = async () => {
-    const token = localStorage.getItem('token');
-    setActionLoading(true);
-    try {
-      const res = await axios.post(`${API_BASE}/pricing/seed-defaults`, { force: true }, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      toast.success((res.data as any)?.message || d.seed_success);
-      setIsSeedModalOpen(false);
-      fetchItems();
-    } catch (err) {
-      console.error('Error seeding defaults:', err);
-      toast.error(d.seed_error);
     } finally {
       setActionLoading(false);
     }
@@ -1482,11 +1452,6 @@ export default function AdminPricingPage() {
   const brands = useMemo(() => Array.from(new Set(items.map(i => i.brand))).filter(Boolean), [items]);
   const services = useMemo(() => {
     const map = new Map<string, string>();
-    // 1. Add dynamic systemServices from backend
-    systemServices.forEach(s => {
-      const name = locale === 'ar' ? (s.title_ar || s.title) : locale === 'en' ? (s.title_en || s.title) : (s.title_tr || s.title);
-      if (s.slug && name) map.set(s.slug, name);
-    });
     // 2. Add existing items from DB
     items.forEach(i => {
       if (!i.service_slug) return;
@@ -1496,22 +1461,20 @@ export default function AdminPricingPage() {
       }
     });
     return Array.from(map.entries()).map(([slug, name]) => ({ slug, name }));
-  }, [items, systemServices, locale]);
+  }, [items, locale]);
 
   const countsByType = useMemo(() => {
     let all = items.length;
     let yedek_parca = 0;
     let cihaz = 0;
     let aksesuar = 0;
-    let servis = 0;
     items.forEach(item => {
       const t = item.item_type || (item.category_name_tr?.includes('Yedek') || item.service_slug?.includes('ekran') || item.service_slug?.includes('batarya') ? 'yedek_parca' : 'cihaz');
       if (t === 'yedek_parca') yedek_parca++;
       else if (t === 'cihaz') cihaz++;
       else if (t === 'aksesuar') aksesuar++;
-      else if (t === 'servis') servis++;
     });
-    return { all, yedek_parca, cihaz, aksesuar, servis };
+    return { all, yedek_parca, cihaz, aksesuar };
   }, [items]);
 
   const filteredItems = useMemo(() => {
@@ -1523,20 +1486,18 @@ export default function AdminPricingPage() {
       if (selectedBranch !== 'all' && item.device_type !== selectedBranch) return false;
       if (selectedBrand !== 'all' && item.brand !== selectedBrand) return false;
       if (selectedService !== 'all' && item.service_slug !== selectedService) return false;
+      if (selectedPartFilter === '__review__' && !item.catalog_part_type_needs_review) return false;
+      if (selectedPartFilter !== 'all' && selectedPartFilter !== '__review__' && (item.item_type === 'cihaz' || item.item_type === 'servis' ||
+          (item.catalog_part_type ?? item.part_type ?? '').trim().toLowerCase() !== selectedPartFilter.toLowerCase())) return false;
       if (search.trim()) {
-        const q = search.toLowerCase();
-        const serviceName = (locale === 'ar' ? (item.service_name_ar || item.service_name_tr) : locale === 'en' ? (item.service_name_en || item.service_name_tr) : item.service_name_tr).toLowerCase();
-        const branchName = getLocalizedBranchName(item).toLowerCase();
-        const match = item.model_name.toLowerCase().includes(q) ||
-                      item.series.toLowerCase().includes(q) ||
-                      item.brand.toLowerCase().includes(q) ||
-                      serviceName.includes(q) ||
-                      branchName.includes(q);
+        const serviceName = locale === 'ar' ? (item.service_name_ar || item.service_name_tr) : locale === 'en' ? (item.service_name_en || item.service_name_tr) : item.service_name_tr;
+        const branchName = getLocalizedBranchName(item);
+        const match = matchesProductSearch(item.id, search, [item.model_name, item.series, item.brand, serviceName, branchName]);
         if (!match) return false;
       }
       return true;
     });
-  }, [items, selectedTypeFilter, selectedBranch, selectedBrand, selectedService, search, locale, availableBranches]);
+  }, [items, selectedTypeFilter, selectedPartFilter, selectedBranch, selectedBrand, selectedService, search, locale, availableBranches]);
 
   // High performance pagination calculations
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
@@ -1589,7 +1550,7 @@ export default function AdminPricingPage() {
             </>
           ) : (
             <>
-              {items.length > 0 && (
+              {process.env.NODE_ENV !== 'production' && items.length > 0 && (
                 <button
                   onClick={() => setIsClearAllModalOpen(true)}
                   disabled={actionLoading}
@@ -1601,16 +1562,6 @@ export default function AdminPricingPage() {
                 </button>
               )}
 
-              <button
-                onClick={() => setIsSeedModalOpen(true)}
-                disabled={actionLoading}
-                className="flex items-center gap-2 bg-muted/60 hover:bg-muted text-foreground px-3.5 py-2 rounded-md text-xs font-bold uppercase tracking-wider border transition-all cursor-pointer"
-                title={d.load_defaults_tooltip}
-              >
-                <RefreshCw size={14} className={cn(actionLoading && "animate-spin")} />
-                <span>{d.load_defaults}</span>
-              </button>
-              
               <button
                 onClick={handleOpenAdd}
                 className="flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2 rounded-md text-xs font-black uppercase tracking-wider hover:bg-primary/90 transition-all shadow-md active:scale-95 cursor-pointer"
@@ -1971,7 +1922,6 @@ export default function AdminPricingPage() {
             { id: 'yedek_parca', label: locale === 'ar' ? 'قطع الغيار' : locale === 'en' ? 'Spare Parts' : 'Yedek Parça', count: countsByType.yedek_parca },
             { id: 'cihaz', label: locale === 'ar' ? 'الأجهزة (بيع)' : locale === 'en' ? 'Devices' : 'Cihaz Satışı', count: countsByType.cihaz },
             { id: 'aksesuar', label: locale === 'ar' ? 'الإكسسوارات' : locale === 'en' ? 'Accessories' : 'Aksesuar', count: countsByType.aksesuar },
-            { id: 'servis', label: locale === 'ar' ? 'خدمات الصيانة' : locale === 'en' ? 'Repair Services' : 'Tamir / Servis', count: countsByType.servis },
           ].map((tab) => {
             const isActive = selectedTypeFilter === tab.id;
             return (
@@ -1998,7 +1948,7 @@ export default function AdminPricingPage() {
           })}
         </div>
 
-        <div className="flex flex-col md:flex-row gap-4">
+        <div className="flex flex-col gap-4">
           <div className="flex-1 relative">
             <Search className="absolute left-3.5 rtl:left-auto rtl:right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
             <input
@@ -2017,7 +1967,7 @@ export default function AdminPricingPage() {
             )}
           </div>
 
-          <div className="flex gap-2 shrink-0 overflow-x-auto pb-1 md:pb-0">
+          <div className="flex flex-wrap gap-2 min-w-0 pb-1 md:pb-0">
             {/* Filter by Main Branch */}
             <select
               value={selectedBranch}
@@ -2052,6 +2002,14 @@ export default function AdminPricingPage() {
               {services.map(s => (
                 <option key={s.slug} value={s.slug}>{s.name}</option>
               ))}
+            </select>
+
+            <select value={selectedPartFilter} onChange={event => setSelectedPartFilter(event.target.value)}
+              aria-label={locale === 'ar' ? 'فلترة حسب نوع القطعة' : locale === 'en' ? 'Filter by part type' : 'Parça türüne göre filtrele'}
+              className="px-3 py-2 rounded-md border bg-background text-xs font-bold outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer">
+              <option value="all">{locale === 'ar' ? 'جميع أنواع القطع' : locale === 'en' ? 'All part types' : 'Tüm parça türleri'}</option>
+              <option value="__review__">{locale === 'ar' ? 'تحتاج تحديد نوع القطعة' : locale === 'en' ? 'Part type needs review' : 'Parça türü kontrolü gerekli'}</option>
+              {availablePartTypes.map(part => <option key={part.slug} value={part.slug}>{part.label}</option>)}
             </select>
 
             {/* Page Size Selector */}
@@ -2137,6 +2095,8 @@ export default function AdminPricingPage() {
                               )}
                             </div>
                             <div className="text-[11px] text-muted-foreground font-semibold flex items-center gap-1.5 flex-wrap">
+                              <span>{locale === 'ar' ? 'رقم المنتج' : locale === 'en' ? 'Product ID' : 'Ürün No'}: <bdi dir="ltr" className="select-all font-mono">#{productReference(item.id)}</bdi></span>
+                              {item.series && <span aria-hidden="true">·</span>}
                               <span>{getLocalizedSeries(item.series)}</span>
                             </div>
                             <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
@@ -2144,7 +2104,7 @@ export default function AdminPricingPage() {
                                 <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-md bg-red-500/10 text-red-500 border border-red-500/20 inline-flex items-center gap-1">
                                   <Wrench size={10} />
                                   <span>{locale === 'ar' ? 'قطعة غيار' : locale === 'en' ? 'Spare Part' : 'Yedek Parça'}</span>
-                                  {item.part_type && <span className="opacity-80">({item.part_type})</span>}
+                                  {(item.catalog_part_type ?? item.part_type) && <span className="opacity-80">({availablePartTypes.find(part => part.slug === (item.catalog_part_type ?? item.part_type))?.label || item.catalog_part_type || item.part_type})</span>}
                                 </span>
                               ) : item.item_type === 'cihaz' ? (
                                 <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-500 border border-blue-500/20 inline-flex items-center gap-1">
@@ -2159,10 +2119,15 @@ export default function AdminPricingPage() {
                               ) : (
                                 <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-500 border border-amber-500/20 inline-flex items-center gap-1">
                                   <Wrench size={10} />
-                                  <span>{locale === 'ar' ? 'خدمة صيانة' : locale === 'en' ? 'Repair' : 'Servis'}</span>
+                                  <span>{locale === 'ar' ? 'يحتاج تحديد نوع المنتج' : locale === 'en' ? 'Product type needs review' : 'Ürün türünü kontrol edin'}</span>
                                 </span>
                               )}
                             </div>
+                            {item.catalog_part_type_needs_review && (
+                              <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                                {locale === 'ar' ? 'يحتاج تحديد نوع القطعة' : locale === 'en' ? 'Part type needs review' : 'Parça türünü kontrol edin'}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -2480,6 +2445,53 @@ export default function AdminPricingPage() {
                     </div>
                   </div>
 
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label htmlFor="product-item-type" className="text-xs font-black text-foreground block">
+                        {locale === 'ar' ? 'نوع المنتج *' : locale === 'en' ? 'Product type *' : 'Ürün türü *'}
+                      </label>
+                      <select id="product-item-type" value={form.item_type} required
+                        onChange={event => setForm(previous => ({ ...previous,
+                          item_type: event.target.value as typeof form.item_type,
+                          part_type: event.target.value === 'cihaz' ? '' : previous.part_type,
+                        }))}
+                        className="w-full px-3.5 py-2.5 rounded-lg border bg-background text-sm font-bold outline-hidden focus:border-primary">
+                        <option value="" disabled>{locale === 'ar' ? 'اختر نوع المنتج' : locale === 'en' ? 'Choose product type' : 'Ürün türünü seçin'}</option>
+                        <option value="yedek_parca">{locale === 'ar' ? 'قطعة غيار' : locale === 'en' ? 'Spare part' : 'Yedek parça'}</option>
+                        <option value="cihaz">{locale === 'ar' ? 'جهاز كامل / موبايل' : locale === 'en' ? 'Device / phone' : 'Cihaz / telefon'}</option>
+                        <option value="aksesuar">{locale === 'ar' ? 'إكسسوار' : locale === 'en' ? 'Accessory' : 'Aksesuar'}</option>
+                      </select>
+                    </div>
+                    {form.item_type && form.item_type !== 'cihaz' && (
+                      <div className="space-y-1.5">
+                        <label htmlFor="product-part-type" className="text-xs font-black text-foreground block">
+                          {locale === 'ar' ? 'نوع القطعة للفلترة *' : locale === 'en' ? 'Part type for filters *' : 'Filtreler için parça türü *'}
+                        </label>
+                        <select id="product-part-type" required value={isCustomPartType ? '__custom__' : form.part_type}
+                          onChange={event => {
+                            const custom = event.target.value === '__custom__';
+                            setIsCustomPartType(custom);
+                            setForm(previous => ({ ...previous, part_type: custom ? '' : event.target.value }));
+                          }}
+                          className="w-full px-3.5 py-2.5 rounded-lg border bg-background text-sm font-bold outline-hidden focus:border-primary">
+                          <option value="" disabled>{locale === 'ar' ? 'اختر نوع القطعة' : locale === 'en' ? 'Select a part type' : 'Parça türünü seçin'}</option>
+                          {availablePartTypes.map(part => <option key={part.slug} value={part.slug}>{part.label}</option>)}
+                          <option value="__custom__">{locale === 'ar' ? '+ نوع قطعة جديد' : locale === 'en' ? '+ Custom part type' : '+ Yeni parça türü'}</option>
+                        </select>
+                        {isCustomPartType && (
+                          <input required maxLength={50} value={form.part_type} aria-label={locale === 'ar' ? 'اسم نوع القطعة الجديد' : 'Custom part type'}
+                            onChange={event => setForm(previous => ({ ...previous, part_type: event.target.value }))}
+                            className="w-full px-3.5 py-2.5 rounded-lg border bg-background text-sm font-bold outline-hidden focus:border-primary" />
+                        )}
+                        <p className="text-xs text-muted-foreground">
+                          {locale === 'ar' ? 'هذا الاختيار يحدد الفلتر الذي سيظهر فيه المنتج. الموديل واسم المنتج حقول منفصلة.' :
+                            locale === 'en' ? 'This selection determines the product filter. Device model and product name are separate fields.' :
+                              'Bu seçim ürün filtresini belirler. Cihaz modeli ve ürün adı ayrı alanlardır.'}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
                   {/* Device compatibility is separate from the product name. */}
                   <div className="rounded-lg border border-primary/20 bg-primary/5 p-4">
                     <label htmlFor="compatible-device-models" className="mb-2 block text-xs font-black text-foreground">
@@ -2509,36 +2521,40 @@ export default function AdminPricingPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     <div className="space-y-1.5">
                       <label className="text-xs font-black text-foreground block">
-                        {locale === 'ar' ? 'السعر الأساسي (من) ₺ *' : 'Temel Fiyat ₺ *'}
+                        {locale === 'ar' ? `السعر الأساسي (من) ${form.currency} *` : locale === 'en' ? `Base price ${form.currency} *` : `Temel fiyat ${form.currency} *`}
                       </label>
                       <div className="relative">
                         <input
                           type="number"
+                          min="0"
+                          step="0.01"
                           value={form.base_price}
                           onChange={(e) => setForm(prev => ({ ...prev, base_price: parseFloat(e.target.value) || 0 }))}
                           className="w-full px-3 py-2 rounded-lg border bg-background text-sm font-black text-primary outline-hidden focus:border-primary shadow-xs"
                           required
                         />
                         <span className="absolute left-3 rtl:left-auto rtl:right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground">
-                          ₺
+                          {form.currency === 'USD' ? '$' : form.currency === 'SYP' ? 'ل.س' : '₺'}
                         </span>
                       </div>
                     </div>
 
                     <div className="space-y-1.5">
                       <label className="text-xs font-black text-foreground block">
-                        {locale === 'ar' ? 'السعر حتى (إلى) ₺' : 'Maksimum Fiyat ₺'}
+                        {locale === 'ar' ? `السعر حتى (إلى) ${form.currency}` : locale === 'en' ? `Maximum price ${form.currency}` : `Maksimum fiyat ${form.currency}`}
                       </label>
                       <div className="relative">
                         <input
                           type="number"
+                          min="0"
+                          step="0.01"
                           value={form.max_price || ''}
                           onChange={(e) => setForm(prev => ({ ...prev, max_price: parseFloat(e.target.value) || 0 }))}
                           placeholder={locale === 'ar' ? 'اختياري' : 'İsteğe bağlı'}
                           className="w-full px-3 py-2 rounded-lg border bg-background text-sm font-black text-primary outline-hidden focus:border-primary shadow-xs"
                         />
                         <span className="absolute left-3 rtl:left-auto rtl:right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground">
-                          ₺
+                          {form.currency === 'USD' ? '$' : form.currency === 'SYP' ? 'ل.س' : '₺'}
                         </span>
                       </div>
                     </div>
@@ -2557,16 +2573,36 @@ export default function AdminPricingPage() {
 
                     <div className="space-y-1.5">
                       <label className="text-xs font-black text-foreground block">
-                        {locale === 'ar' ? 'مدة التركيب / الشحن' : d.label_duration}
+                        {locale === 'ar' ? 'مدة تجهيز الطلب (اختياري)' : d.label_duration}
                       </label>
                       <input
                         value={form.duration}
                         onChange={(e) => setForm(prev => ({ ...prev, duration: e.target.value }))}
-                        placeholder={locale === 'ar' ? 'مثال: 30 دقيقة' : d.placeholder_duration}
+                        placeholder={locale === 'ar' ? 'مثال: يوم عمل' : d.placeholder_duration}
                         className="w-full px-3 py-2 rounded-lg border bg-background text-xs font-bold outline-hidden focus:border-primary shadow-xs"
                       />
                     </div>
                   </div>
+
+                  {form.quality_options.length > 0 && (
+                    <div className="space-y-3 rounded-lg border border-border/70 p-4">
+                      <h4 className="text-xs font-black">
+                        {locale === 'ar' ? `أسعار خيارات الجودة (${form.currency})` : locale === 'en' ? `Quality option prices (${form.currency})` : `Kalite seçeneği fiyatları (${form.currency})`}
+                      </h4>
+                      <p className="text-xs text-muted-foreground">
+                        {locale === 'ar' ? 'العملة المختارة تشمل هذه الأسعار أيضًا. راجع كل مبلغ عند تغيير عملة المنتج.' : locale === 'en' ? 'These amounts use the same product currency. Review every amount when changing the currency.' : 'Bu tutarlar ürünün para birimini kullanır. Para birimini değiştirirken tüm tutarları kontrol edin.'}
+                      </p>
+                      {form.quality_options.map((option, index) => (
+                        <label key={index} className="flex flex-wrap items-center justify-between gap-3 text-xs font-bold">
+                          <span>{(locale === 'ar' ? option.quality_ar : locale === 'en' ? option.quality_en : option.quality_tr) || option.quality_tr}</span>
+                          <input type="number" min="0" step="0.01" required value={option.price}
+                            onChange={event => setForm(previous => ({ ...previous, quality_options: previous.quality_options.map((quality, optionIndex) =>
+                              optionIndex === index ? { ...quality, price: Number(event.target.value) || 0 } : quality) }))}
+                            className="w-36 rounded-lg border bg-background px-3 py-2 font-black text-primary outline-hidden focus:border-primary" />
+                        </label>
+                      ))}
+                    </div>
+                  )}
 
                   {/* Stock & Popular Toggles */}
                   <div className="flex flex-wrap items-center gap-6 pt-2 border-t border-border/60">
@@ -3080,56 +3116,6 @@ export default function AdminPricingPage() {
                 >
                   {actionLoading ? <RefreshCw size={14} className="animate-spin" /> : <Trash2 size={14} />}
                   <span>{d.delete_confirm_btn}</span>
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* Seed Defaults Confirmation Modal */}
-      <AnimatePresence>
-        {isSeedModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => !actionLoading && setIsSeedModalOpen(false)}
-              className="absolute inset-0 bg-background/80 backdrop-blur-xs cursor-pointer"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-md bg-card rounded-md border p-6 shadow-2xl text-center z-10"
-            >
-              <div className="w-14 h-14 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto mb-4 border border-primary/20 shadow-xs">
-                <RefreshCw size={26} />
-              </div>
-              <h3 className="text-lg font-black text-foreground mb-2">
-                {d.seed_confirm_title}
-              </h3>
-              <p className="text-xs text-muted-foreground mb-6 leading-relaxed">
-                {d.seed_confirm_desc}
-              </p>
-              <div className="flex items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsSeedModalOpen(false)}
-                  disabled={actionLoading}
-                  className="px-5 py-2.5 rounded-md border text-xs font-black uppercase hover:bg-muted transition-colors cursor-pointer"
-                >
-                  {d.cancel_btn}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSeedDefaults}
-                  disabled={actionLoading}
-                  className="flex items-center gap-2 px-5 py-2.5 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-black uppercase transition-all shadow-md disabled:opacity-50 cursor-pointer active:scale-95"
-                >
-                  {actionLoading ? <RefreshCw size={14} className="animate-spin" /> : <Check size={14} />}
-                  <span>{d.seed_confirm_btn}</span>
                 </button>
               </div>
             </motion.div>

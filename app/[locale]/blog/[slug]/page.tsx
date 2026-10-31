@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import BlogPostClient, { BlogPostData } from './blog-post-client';
+import { ServiceAreasCallout } from '@/components/service-areas-callout';
 
 const SITE_URL = 'https://www.trtservis.com';
 
@@ -244,13 +245,13 @@ export async function generateMetadata({
     );
 
     return {
-      title: 'TRT Teknik Servis',
+      title: 'TR TECH Teknik Servis',
 
       alternates,
 
       openGraph: {
         type: 'website',
-        title: 'TRT Teknik Servis',
+        title: 'TR TECH Teknik Servis',
         url: canonicalUrl,
       },
     };
@@ -259,7 +260,7 @@ export async function generateMetadata({
   if (!blog) {
     return {
       title:
-        'Post Not Found | TRT Teknik Servis',
+        'Post Not Found | TR TECH Teknik Servis',
 
       alternates,
 
@@ -275,7 +276,7 @@ export async function generateMetadata({
 
   return {
     title:
-      `${blog.title} | TRT Teknik Servis`,
+      `${blog.title} | TR TECH Teknik Servis`,
 
     description,
 
@@ -440,6 +441,7 @@ export default async function BlogPostPage({
       <BlogPostClient
         blog={blog}
       />
+      <ServiceAreasCallout locale={locale} />
     </>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { useTranslations, useFormatter } from 'next-intl';
+import { useTranslations, useFormatter, useLocale } from 'next-intl';
 import axios from 'axios';
 import { 
     FileText, 
@@ -20,6 +20,9 @@ import {
     Copy,
     Check
 } from 'lucide-react';
+import { Eye } from 'lucide-react';
+import { VerificationFormEditor } from '@/components/verification-form-editor';
+import { VerificationSubmissionDetails } from '@/components/verification-submission-details';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from '@/i18n/routing';
 import toast from 'react-hot-toast';
@@ -27,11 +30,13 @@ import toast from 'react-hot-toast';
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api') + '/verify';
 
 const VerificationAdmin = () => {
+    const locale = useLocale();
     const router = useRouter();
     const t = useTranslations('VerificationAdmin');
     const tHeader = useTranslations('Admin');
     const format = useFormatter();
     const [leads, setLeads] = useState<any[]>([]);
+    const [selectedLead,setSelectedLead] = useState<any>(null);
     const [loading, setLoading] = useState(true);
     const [currentPage, setCurrentPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
@@ -237,6 +242,8 @@ const VerificationAdmin = () => {
                 </button>
             </div>
 
+            <VerificationFormEditor />
+            {selectedLead && <VerificationSubmissionDetails lead={selectedLead} onClose={()=>setSelectedLead(null)} />}
             <AnimatePresence>
                 {showSettings && (
                     <motion.div 
@@ -474,6 +481,7 @@ const VerificationAdmin = () => {
                                         </div>
                                     </td>
                                     <td className="px-6 py-4 text-right">
+                                        <button type="button" onClick={()=>setSelectedLead(lead)} className="mb-2 ml-auto flex h-8 w-8 items-center justify-center rounded-lg border text-primary" aria-label={`${locale === 'ar' ? 'عرض تفاصيل الطلب' : locale === 'en' ? 'View request details' : 'Talep ayrıntıları'} #${lead.id}`}><Eye size={15}/></button>
                                         <button 
                                             onClick={() => handleDelete(lead.id)}
                                             className="w-8 h-8 rounded-lg bg-destructive/5 text-destructive flex items-center justify-center ml-auto hover:bg-destructive hover:text-destructive-foreground transition-all active:scale-90"

@@ -17,6 +17,10 @@ import { StoreProvider } from "@/components/store-context";
 import { CartDrawer } from "@/components/cart-drawer";
 import { DeferredAnalytics } from "@/components/deferred-analytics";
 
+import { SITE_NAME } from '@/lib/site-metadata';
+
+export const revalidate = 60;
+
 const SITE_URL = "https://www.trtservis.com";
 
 const almarai = Almarai({
@@ -34,11 +38,7 @@ export async function generateMetadata(props: {
   const isAr = locale === 'ar';
   const isTr = locale === 'tr';
 
-  const defaultTitle = isAr
-    ? 'TR TECH | خدمة الصيانة الفنية الاحترافية في تركيا'
-    : isTr
-    ? 'TR TECH | Türkiye Profesyonel Teknik Servis'
-    : 'TR TECH | Professional Repair Service in Turkey';
+  const defaultTitle = SITE_NAME;
 
   const defaultDesc = isAr
     ? 'مركز صيانة متخصص للهواتف الذكية، الحواسيب المحمولة، المكانس الروبوتية، والساعات الذكية بضمان حقيقي وخبرة أكثر من 20 عاماً في تركيا.'
@@ -85,7 +85,7 @@ export default async function RootLayout(props: {
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "LocalBusiness",
-    "name": "TRT Technical Service",
+    "name": SITE_NAME,
     "image": `${SITE_URL}/day-logo.png`,
     "@id": SITE_URL,
     "url": SITE_URL,
@@ -149,7 +149,7 @@ export default async function RootLayout(props: {
                     {children}
                   </main>
                   <HideOnAdmin>
-                    <Footer />
+                    <Footer locale={locale} />
                     <ScrollToTop />
                     <StickyContact />
                     <CartDrawer />

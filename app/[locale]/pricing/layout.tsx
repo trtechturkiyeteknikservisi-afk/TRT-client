@@ -1,3 +1,4 @@
+import { pageTitle } from '@/lib/site-metadata';
 import { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 
@@ -5,11 +6,11 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: 'Metadata.Pricing' });
   return {
-    title: t('title'),
+    title: pageTitle(t('title')),
     description: t('description'),
     keywords: t('keywords'),
     openGraph: {
-      title: t('title'),
+      title: pageTitle(t('title')),
       description: t('description'),
       type: 'website',
     }

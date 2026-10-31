@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { setRequestLocale } from 'next-intl/server';
 import { CategoryShopView } from '@/components/category-shop-view';
 import { STORE_CATEGORIES } from '@/lib/store-data';
+import { getLocalizedUrl } from '@/lib/localized-routes';
 
 interface CategoryPageProps {
   params: Promise<{
@@ -29,8 +30,9 @@ const CATEGORY_NAMES: Record<string, { ar: string; en: string; tr: string }> = {
   tablet: { ar: 'الأجهزة اللوحية والآيباد', en: 'Tablets & iPads', tr: 'Tablet & iPad' }
 };
 
-export async function generateMetadata({ params }: CategoryPageProps): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: CategoryPageProps): Promise<Metadata> {
   const { locale, category } = await params;
+  const query = await searchParams;
   const catNames = CATEGORY_NAMES[category.toLowerCase()] || {
     ar: `قسم ${category}`,
     en: `${category} Department`,
@@ -40,16 +42,18 @@ export async function generateMetadata({ params }: CategoryPageProps): Promise<M
   const titleName = locale === 'ar' ? catNames.ar : locale === 'en' ? catNames.en : catNames.tr;
 
   const desc = locale === 'ar'
-    ? `استعرض جميع منتجات وأسعار ${titleName} الأصلية والمضمونة بأفضل الأسعار مع صيانة فورية وشحن سريع من TR TECH.`
+    ? `استعرض جميع منتجات وأسعار ${titleName} الأصلية والمضمونة بأفضل الأسعار مع تفاصيل المواصفات والتوافق والشحن من TR TECH.`
     : locale === 'en'
-      ? `Browse all original products, spare parts and repair prices for ${titleName} with official warranty and fast shipping from TR TECH.`
-      : `TR TECH güvencesiyle en kaliteli ${titleName} ürünleri, orijinal parçalar, teknik servis fiyatları ve hızlı teslimat avantajları.`;
+      ? `Browse all original products, spare parts and product prices for ${titleName} with official warranty and fast shipping from TR TECH.`
+      : `TR TECH güvencesiyle en kaliteli ${titleName} ürünleri, orijinal parçalar, ürün fiyatları ve hızlı teslimat avantajları.`;
 
   return {
-    title: `${titleName} | TR TECH`,
+    alternates: { canonical: getLocalizedUrl(`/urunler/${category}`, locale) },
+    ...(Object.keys(query || {}).length ? { robots: { index: false, follow: true } } : {}),
+    title: `${titleName} | TR TECH Teknik Servis`,
     description: desc,
     openGraph: {
-      title: `${titleName} | TR TECH`,
+      title: `${titleName} | TR TECH Teknik Servis`,
       description: desc
     }
   };

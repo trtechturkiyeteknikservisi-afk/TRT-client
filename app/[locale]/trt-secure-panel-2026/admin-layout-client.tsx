@@ -6,7 +6,7 @@ import {
   MessageSquare, BookOpen, Star, HelpCircle, 
   Image as ImageIcon, LogOut, User as UserIcon, 
   Search, Settings, Sun, Moon, BarChart3, ShieldCheck, Images,
-  Menu, X, Wrench, Layers
+  Menu, X, Wrench, Layers, MapPin
 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useTheme } from 'next-themes';
@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Toaster } from 'react-hot-toast';
 import { adminLandingPath, adminPermissionForPath, hasAdminPermission } from '@/lib/admin-permissions';
+import { areasLabel } from '@/lib/service-areas';
 
 export default function AdminLayoutClient({
   children,
@@ -95,6 +96,7 @@ export default function AdminLayoutClient({
     { id: 'verification', href: '/trt-secure-panel-2026/verification', name: t('menu_verification') || 'Official Requests', icon: ShieldCheck, permission: 'MANAGE_VERIFICATIONS' },
     { id: 'policy-terms', href: '/trt-secure-panel-2026/policy-terms', name: t('menu_policy') || 'Policy & Terms', icon: BookOpen, permission: 'MANAGE_SETTINGS' },
     { id: 'services', href: '/trt-secure-panel-2026/services', name: t('menu_services') || 'Services', icon: Layers, permission: 'MANAGE_SETTINGS' },
+    { id: 'service-areas', href: '/trt-secure-panel-2026/service-areas', name: areasLabel(locale), icon: MapPin, permission: 'MANAGE_SETTINGS' },
     { id: 'pricing', href: '/trt-secure-panel-2026/pricing', name: t('menu_pricing') || 'Ürünler ve Fiyatlar', icon: Wrench, permission: 'MANAGE_PRODUCTS' },
     { id: 'settings', href: '/trt-secure-panel-2026/settings', name: t('menu_settings'), icon: Settings, permission: 'MANAGE_SETTINGS' },
   ];

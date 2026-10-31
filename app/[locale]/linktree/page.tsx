@@ -1,3 +1,4 @@
+import { pageTitle } from '@/lib/site-metadata';
 import type { Metadata } from "next";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { LinktreePage } from "@/components/linktree-page";
@@ -23,7 +24,7 @@ export async function generateMetadata({
   });
 
   return {
-    title: t('title'),
+    title: pageTitle(t('title')),
     description: t('description'),
     keywords: [
       "TRT",

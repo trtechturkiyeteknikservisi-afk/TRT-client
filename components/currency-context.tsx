@@ -1,166 +1,109 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
+import Image from 'next/image';
+import { ChevronDown, Globe } from 'lucide-react';
 import { useLocale } from 'next-intl';
 import { useSettings } from './settings-provider';
-import { DollarSign, Coins, ChevronDown, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { convertAmount, resolveCurrency, getExchangeRates, isCurrencyCode, allowedCurrencyPreference,
+  manualCurrencies, visitorCurrencyChoiceEnabled, type CurrencyCode } from '@/lib/currency';
 
-export type CurrencyCode = 'TRY' | 'USD' | 'SYP';
+export type { CurrencyCode } from '@/lib/currency';
 
 interface CurrencyContextType {
   currentCurrency: CurrencyCode;
   currencySymbol: string;
   currencyLabel: string;
-  selectedArabicCurrency: CurrencyCode;
-  setSelectedArabicCurrency: (curr: CurrencyCode) => void;
+  currencyPreference: CurrencyCode | 'auto';
+  setCurrencyPreference: (currency: CurrencyCode | 'auto') => void;
+  currencyLoading: boolean;
+  currencyChoiceEnabled: boolean;
+  availableCurrencies: CurrencyCode[];
   usdTryRate: number;
   trySypRate: number;
   usdSypRate: number;
-  convertPrice: (priceInTry: number, targetCurrency?: CurrencyCode) => number;
-  formatPrice: (valInTry: number, maxValInTry?: number, targetCurrency?: CurrencyCode) => string;
+  convertPrice: (price: number, targetCurrency?: CurrencyCode, sourceCurrency?: string) => number;
+  formatPrice: (price: number, maxPrice?: number, targetCurrency?: CurrencyCode, sourceCurrency?: string) => string;
 }
 
 const CurrencyContext = createContext<CurrencyContextType | undefined>(undefined);
+const CURRENCY_KEY = 'trt_display_currency_v2';
 
 export function CurrencyProvider({ children }: { children: React.ReactNode }) {
   const locale = useLocale();
-  const { settings } = useSettings();
+  const { settings, loading: settingsLoading } = useSettings();
+  const [preference, setPreference] = useState<CurrencyCode | undefined>();
+  const [country, setCountry] = useState<string | null>(null);
+  const [countryLoading, setCountryLoading] = useState(true);
+  const rates = useMemo(() => getExchangeRates(settings), [settings]);
+  const availableCurrencies = useMemo(() => manualCurrencies(settings), [settings]);
+  const currencyChoiceEnabled = visitorCurrencyChoiceEnabled(settings);
+  const effectivePreference = allowedCurrencyPreference(settings, preference);
 
-  // Parse exchange rates from settings with reliable fallbacks
-  const usdTryRate = useMemo(() => {
-    const parsed = parseFloat(settings.exchange_rate_usd_try || '');
-    return parsed && parsed > 0 ? parsed : 38.5;
-  }, [settings.exchange_rate_usd_try]);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(CURRENCY_KEY);
+      if (isCurrencyCode(saved)) setPreference(saved);
+    } catch { /* Currency selection still works when browser storage is blocked. */ }
+  }, []);
 
-  const trySypRate = useMemo(() => {
-    const parsed = parseFloat(settings.exchange_rate_try_syp || '');
-    if (parsed && parsed > 0) return parsed;
-    const usdSyp = parseFloat(settings.exchange_rate_usd_syp || '');
-    if (usdSyp && usdSyp > 0 && usdTryRate > 0) {
-      return Math.round(usdSyp / usdTryRate);
-    }
-    return 390;
-  }, [settings.exchange_rate_try_syp, settings.exchange_rate_usd_syp, usdTryRate]);
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+    fetch(`${base}/currency/visitor`, { cache: 'no-store', signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) return;
+        const data = await response.json();
+        if (active && typeof data.country === 'string' && /^[A-Z]{2}$/.test(data.country)) setCountry(data.country);
+      })
+      .catch(() => { /* The configured international currency remains available. */ })
+      .finally(() => { clearTimeout(timeout); if (active) setCountryLoading(false); });
+    return () => { active = false; clearTimeout(timeout); controller.abort(); };
+  }, []);
 
-  const usdSypRate = useMemo(() => {
-    const parsed = parseFloat(settings.exchange_rate_usd_syp || '');
-    if (parsed && parsed > 0) return parsed;
-    return Math.round(usdTryRate * trySypRate);
-  }, [settings.exchange_rate_usd_syp, usdTryRate, trySypRate]);
+  const setCurrencyPreference = useCallback((currency: CurrencyCode | 'auto') => {
+    if (currency !== 'auto' && !allowedCurrencyPreference(settings, currency)) return;
+    setPreference(currency === 'auto' ? undefined : currency);
+    try {
+      if (currency === 'auto') localStorage.removeItem(CURRENCY_KEY);
+      else localStorage.setItem(CURRENCY_KEY, currency);
+    } catch { /* Optional persistence. */ }
+  }, [settings]);
 
-  // Active currency is strictly determined by language:
-  // - English (en) -> USD ($)
-  // - Turkish (tr) -> TRY (₺)
-  // - Arabic  (ar) -> Configured Arabic currency in admin settings (defaults to SYP)
-  const currentCurrency: CurrencyCode = useMemo(() => {
-    if (locale === 'en') return 'USD';
-    if (locale === 'tr') return 'TRY';
-    if (locale === 'ar') {
-      const configured = settings.arabic_currency as CurrencyCode;
-      if (configured && ['TRY', 'USD', 'SYP'].includes(configured)) {
-        return configured;
-      }
-      return 'SYP';
-    }
-    return 'TRY';
-  }, [locale, settings.arabic_currency]);
+  const currentCurrency = resolveCurrency(locale, settings, country, preference);
+  const currencyLoading = settingsLoading || (!effectivePreference && !['language', 'fixed'].includes(settings.currency_display_mode) && countryLoading);
+  const currencySymbol = currentCurrency === 'USD' ? '$' : currentCurrency === 'SYP' ? (locale === 'ar' ? 'ل.س' : 'SYP') : '₺';
+  const currencyLabel = currentCurrency === 'USD'
+    ? (locale === 'ar' ? 'دولار أمريكي' : locale === 'en' ? 'US Dollar' : 'Amerikan Doları')
+    : currentCurrency === 'SYP'
+      ? (locale === 'ar' ? 'ليرة سورية' : locale === 'en' ? 'Syrian Pound' : 'Suriye Lirası')
+      : (locale === 'ar' ? 'ليرة تركية' : locale === 'en' ? 'Turkish Lira' : 'Türk Lirası');
 
-  const selectedArabicCurrency = currentCurrency;
-  const setSelectedArabicCurrency = (_curr: CurrencyCode) => {};
+  const convertPrice = useCallback((price: number, targetCurrency?: CurrencyCode, sourceCurrency?: string) =>
+    convertAmount(price, sourceCurrency, targetCurrency || currentCurrency, rates), [currentCurrency, rates]);
 
-  const currencySymbol = useMemo(() => {
-    switch (currentCurrency) {
-      case 'USD': return '$';
-      case 'SYP': return locale === 'ar' ? 'ل.س' : 'SYP';
-      case 'TRY':
-      default: return '₺';
-    }
-  }, [currentCurrency, locale]);
-
-  const currencyLabel = useMemo(() => {
-    switch (currentCurrency) {
-      case 'USD':
-        return locale === 'ar' ? 'دولار أمريكي' : locale === 'en' ? 'US Dollar' : 'Amerikan Doları';
-      case 'SYP':
-        return locale === 'ar' ? 'ليرة سورية' : locale === 'en' ? 'Syrian Pound' : 'Suriye Lirası';
-      case 'TRY':
-      default:
-        return locale === 'ar' ? 'ليرة تركية' : locale === 'en' ? 'Turkish Lira' : 'Türk Lirası';
-    }
-  }, [currentCurrency, locale]);
-
-  const convertPrice = (priceInTry: number, targetCurrency?: CurrencyCode): number => {
+  const formatPrice = useCallback((price: number, maxPrice?: number, targetCurrency?: CurrencyCode, sourceCurrency?: string) => {
+    if (currencyLoading && !targetCurrency) return '…';
     const target = targetCurrency || currentCurrency;
-    if (!priceInTry || isNaN(priceInTry)) return 0;
-
-    switch (target) {
-      case 'USD': {
-        const converted = priceInTry / usdTryRate;
-        return converted;
-      }
-      case 'SYP': {
-        return Math.round(priceInTry * trySypRate);
-      }
-      case 'TRY':
-      default:
-        return priceInTry;
-    }
-  };
-
-  const formatPrice = (valInTry: number, maxValInTry?: number, targetCurrency?: CurrencyCode): string => {
-    const target = targetCurrency || currentCurrency;
-    if (valInTry === undefined || valInTry === null || isNaN(valInTry)) return '0 ' + currencySymbol;
-
-    const formatSingle = (val: number) => {
-      const converted = convertPrice(val, target);
-
-      if (target === 'USD') {
-        const formatted = new Intl.NumberFormat('en-US', {
-          minimumFractionDigits: converted % 1 === 0 ? 0 : 2,
-          maximumFractionDigits: 2
-        }).format(converted);
-        return `$${formatted}`;
-      }
-
-      if (target === 'SYP') {
-        const formatted = new Intl.NumberFormat('ar-SY', {
-          maximumFractionDigits: 0
-        }).format(converted);
-        return `${formatted} ${locale === 'ar' ? 'ل.س' : 'SYP'}`;
-      }
-
-      // Default TRY
-      const formatted = new Intl.NumberFormat('tr-TR', {
-        maximumFractionDigits: 0
+    const single = (value: number) => {
+      const converted = convertAmount(value, sourceCurrency, target, rates);
+      if (target === 'USD') return '$' + new Intl.NumberFormat('en-US', {
+        minimumFractionDigits: Number.isInteger(converted) ? 0 : 2, maximumFractionDigits: 2,
       }).format(converted);
-      return `${formatted} ₺`;
+      if (target === 'SYP') return new Intl.NumberFormat(locale === 'ar' ? 'ar-SY' : 'en-US', {
+        maximumFractionDigits: 0,
+      }).format(converted) + (locale === 'ar' ? ' ل.س' : ' SYP');
+      return new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 }).format(converted) + ' ₺';
     };
-
-    if (maxValInTry && maxValInTry > valInTry) {
-      const minStr = formatSingle(valInTry);
-      const maxStr = formatSingle(maxValInTry);
-      return `${minStr} - ${maxStr}`;
-    }
-
-    return formatSingle(valInTry);
-  };
+    return maxPrice && maxPrice > price ? `${single(price)} - ${single(maxPrice)}` : single(price);
+  }, [currentCurrency, locale, rates, currencyLoading]);
 
   return (
-    <CurrencyContext.Provider
-      value={{
-        currentCurrency,
-        currencySymbol,
-        currencyLabel,
-        selectedArabicCurrency,
-        setSelectedArabicCurrency,
-        usdTryRate,
-        trySypRate,
-        usdSypRate,
-        convertPrice,
-        formatPrice
-      }}
-    >
+    <CurrencyContext.Provider value={{ currentCurrency, currencySymbol, currencyLabel,
+      currencyPreference: effectivePreference || 'auto', setCurrencyPreference, currencyLoading, currencyChoiceEnabled, availableCurrencies, ...rates, convertPrice, formatPrice }}>
       {children}
     </CurrencyContext.Provider>
   );
@@ -168,16 +111,34 @@ export function CurrencyProvider({ children }: { children: React.ReactNode }) {
 
 export function useCurrency() {
   const context = useContext(CurrencyContext);
-  if (!context) {
-    throw new Error('useCurrency must be used within a CurrencyProvider');
-  }
+  if (!context) throw new Error('useCurrency must be used within a CurrencyProvider');
   return context;
 }
 
-/**
- * Legacy Arabic Currency Selector
- * Currency is now strictly bound to language and admin settings (no frontend toggle).
- */
-export function ArabicCurrencySelector({ className }: { className?: string }) {
-  return null;
+export function CurrencySelector({ className }: { className?: string }) {
+  const locale = useLocale();
+  const { currencyPreference, setCurrencyPreference, currentCurrency, currencySymbol, currencyLabel, currencyLoading, currencyChoiceEnabled, availableCurrencies } = useCurrency();
+  const label = locale === 'ar' ? 'عملة عرض الأسعار' : locale === 'en' ? 'Display currency' : 'Fiyat para birimi';
+  const flag = currentCurrency === 'TRY' ? 'tr' : currentCurrency === 'SYP' ? 'sy' : 'us';
+  if (!currencyChoiceEnabled) return null;
+  return (
+    <label title={`${label}: ${currencyLabel}`} dir="ltr"
+      className={cn('relative flex h-8 w-[70px] shrink-0 items-center justify-center gap-1 rounded-lg border border-border bg-muted/50 px-1.5 text-xs font-bold focus-within:ring-2 focus-within:ring-primary/30', className)}>
+      <span className="sr-only">{label}</span>
+      <span aria-hidden="true" className="flex items-center gap-1">
+        {currencyLoading ? <Globe size={16} className="text-muted-foreground" /> :
+          <Image src={`https://flagcdn.com/w40/${flag}.png`} alt="" width={18} height={12} className="h-3 w-[18px] rounded-[2px] object-cover" />}
+        <span className="whitespace-nowrap">{currencyLoading ? '…' : currencySymbol}</span>
+        <ChevronDown size={10} className="shrink-0 text-muted-foreground" />
+      </span>
+      <select aria-label={label} value={currencyPreference}
+        onChange={event => { if (event.target.value === 'auto' || isCurrencyCode(event.target.value)) setCurrencyPreference(event.target.value); }}
+        className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
+        <option value="auto" className="bg-background">{locale === 'ar' ? 'تلقائي' : locale === 'en' ? 'Auto' : 'Otomatik'} ({currencyLoading ? '…' : currentCurrency})</option>
+        {availableCurrencies.includes('USD') && <option value="USD" className="bg-background">{locale === 'ar' ? 'دولار $' : 'USD $'}</option>}
+        {availableCurrencies.includes('TRY') && <option value="TRY" className="bg-background">{locale === 'ar' ? 'تركي ₺' : 'TRY ₺'}</option>}
+        {availableCurrencies.includes('SYP') && <option value="SYP" className="bg-background">{locale === 'ar' ? 'سوري ل.س' : 'SYP'}</option>}
+      </select>
+    </label>
+  );
 }

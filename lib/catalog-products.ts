@@ -26,6 +26,7 @@ interface PricingProductDto {
   description_en?: string;
   description_ar?: string;
   base_price?: number | string;
+  currency?: string;
   max_price?: number | string;
   quality_options?: Array<{ quality_tr?: string; quality_en?: string; quality_ar?: string }>;
   show_badge?: boolean | number;
@@ -50,8 +51,8 @@ export function mapPricingProduct(item: PricingProductDto, locale: string): Stor
     title_ar: item.service_name_ar || modelName,
     brand: item.brand || '',
     category: item.device_type === 'phone' ? 'telefon' : item.device_type || 'yedek_parca',
-    part_type: item.catalog_part_type || item.part_type ||
-      (item.service_slug?.includes('ekran') ? 'ekran' : item.service_slug?.includes('batarya') ? 'batarya' : 'diger'),
+    part_type: item.item_type === 'cihaz' || item.item_type === 'servis' ? '' :
+      (item.catalog_part_type ?? item.part_type ?? 'diger'),
     item_type: item.item_type || (item.category_name_tr?.includes('Yedek') ||
       item.service_slug?.includes('ekran') || item.service_slug?.includes('batarya') ? 'yedek_parca' : 'cihaz'),
     series: item.series,
@@ -65,6 +66,7 @@ export function mapPricingProduct(item: PricingProductDto, locale: string): Stor
     description_en: item.description_en || item.notes_en || '',
     description_ar: item.description_ar || item.notes_ar || '',
     price: Number(item.base_price) || 0,
+    currency: item.currency || 'TRY',
     max_price: Number(item.max_price) || 0,
     quality: quality.includes('OEM') ? 'OEM' : quality.includes('Muadil') ? 'Muadil' : 'Orijinal',
     show_badge: item.show_badge !== false && item.show_badge !== 0,

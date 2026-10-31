@@ -1,5 +1,7 @@
 'use client';
 
+import { isStorefrontProduct } from '@/lib/product-types';
+
 import React, { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import Image from 'next/image';
@@ -15,6 +17,9 @@ import { cn } from '@/lib/utils';
 import { BrandIcon } from './brand-icons';
 import { useStore } from './store-context';
 import { ProductCard } from './product-card';
+import { mapPricingProduct } from '@/lib/catalog-products';
+import { useCurrency } from './currency-context';
+import { matchesPart } from '@/lib/catalog-filters';
 import { 
   SPARE_PARTS_MENU, 
   IPHONE_SERIES, 
@@ -24,6 +29,7 @@ import {
 
 export function SparePartsShop() {
   const locale = useLocale();
+  const { formatPrice, convertPrice, currentCurrency } = useCurrency();
   const { addToCart, toggleFavorite, isFavorite } = useStore();
 
   const [selectedPart, setSelectedPart] = useState<string>('ekran');
@@ -44,27 +50,7 @@ export function SparePartsShop() {
         const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
         const res = await axios.get(`${API_URL}/pricing`);
         if (isMounted && Array.isArray(res.data) && res.data.length > 0) {
-          const mapped: StoreProduct[] = res.data.map((item: any) => ({
-            id: `db-${item.id}`,
-            title_tr: item.service_name_tr || item.model_name,
-            title_en: item.service_name_en || item.model_name,
-            title_ar: item.service_name_ar || item.model_name,
-            brand: item.brand,
-            category: 'yedek_parca',
-            part_type: item.part_type || (item.service_slug?.includes('ekran') ? 'ekran' : item.service_slug?.includes('batarya') ? 'batarya' : item.service_slug?.includes('kamera') ? 'kamera' : 'diger'),
-            item_type: 'yedek_parca',
-            series: item.series,
-            model: item.model_name,
-            specs_tr: item.specs_tr || item.notes_tr || 'A+ Kalite • True Tone Destekli',
-            specs_en: item.specs_en || item.notes_en || 'A+ Grade • True Tone Supported',
-            specs_ar: item.specs_ar || item.notes_ar || 'نخب أول A+ • تدعم ترو تون',
-            price: item.base_price,
-            quality: (item.quality_options?.[0]?.quality_tr?.includes('OEM') ? 'OEM' : item.quality_options?.[0]?.quality_tr?.includes('Muadil') ? 'Muadil' : 'Orijinal'),
-            badge: (item.quality_options?.[0]?.quality_tr?.includes('OEM') ? 'OEM' : item.quality_options?.[0]?.quality_tr?.includes('Muadil') ? 'Muadil' : 'Orijinal'),
-            in_stock: item.in_stock,
-            is_popular: item.is_popular,
-            image: item.image_url || '/images/spare-parts-screen.jpg'
-          }));
+          const mapped: StoreProduct[] = res.data.filter(isStorefrontProduct).map((item: any) => mapPricingProduct(item, locale));
           setLiveProducts(mapped);
         } else {
           setLiveProducts([]);
@@ -81,9 +67,13 @@ export function SparePartsShop() {
     return liveProducts;
   }, [liveProducts]);
 
-  const formatPrice = (val: number) => {
-    return new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 }).format(val) + ' TL';
-  };
+  useEffect(() => {
+    const highest = liveProducts.length ? Math.max(...liveProducts.map(item => convertPrice(item.price, undefined, item.currency))) : 0;
+    const step = currentCurrency === 'USD' ? 10 : currentCurrency === 'SYP' ? 1000 : 100;
+    const ceiling = Math.ceil(highest / step) * step || step;
+    setMaxPrice(ceiling);
+    setPriceSlider(ceiling);
+  }, [liveProducts, convertPrice, currentCurrency]);
 
   const partIconMap: Record<string, any> = {
     ekran: Smartphone,
@@ -132,7 +122,7 @@ export function SparePartsShop() {
       if (item.category !== 'yedek_parca' && item.item_type !== 'yedek_parca') return false;
 
       // Part type match
-      if (selectedPart !== 'all' && item.part_type && item.part_type !== selectedPart) {
+      if (!matchesPart(item, selectedPart)) {
         return false;
       }
 
@@ -153,15 +143,15 @@ export function SparePartsShop() {
       }
 
       // Price filter
-      if (item.price > priceSlider) return false;
+      if (convertPrice(item.price, undefined, item.currency) > priceSlider) return false;
 
       return true;
     }).sort((a, b) => {
-      if (sortOrder === 'price-asc') return a.price - b.price;
-      if (sortOrder === 'price-desc') return b.price - a.price;
+      if (sortOrder === 'price-asc') return convertPrice(a.price, undefined, a.currency) - convertPrice(b.price, undefined, b.currency);
+      if (sortOrder === 'price-desc') return convertPrice(b.price, undefined, b.currency) - convertPrice(a.price, undefined, a.currency);
       return (b.is_popular ? 1 : 0) - (a.is_popular ? 1 : 0);
     });
-  }, [allAvailableProducts, selectedPart, selectedBrand, selectedSeries, selectedQuality, priceSlider, sortOrder]);
+  }, [allAvailableProducts, selectedPart, selectedBrand, selectedSeries, selectedQuality, priceSlider, sortOrder, convertPrice]);
 
   const dynamicPartsMenu = useMemo(() => {
     const list = [...SPARE_PARTS_MENU];
@@ -391,20 +381,20 @@ export function SparePartsShop() {
                   <span className="text-zinc-400 uppercase">
                     {locale === 'ar' ? 'نطاق السعر' : 'Fiyat Aralığı'}
                   </span>
-                  <span className="text-[#E11D48]">{formatPrice(priceSlider)}</span>
+                  <span className="text-[#E11D48]">{formatPrice(priceSlider, undefined, undefined, currentCurrency)}</span>
                 </div>
                 <input
                   type="range"
                   min="0"
-                  max="15000"
-                  step="250"
+                  max={maxPrice}
+                  step={currentCurrency === 'USD' ? 1 : currentCurrency === 'SYP' ? 1000 : 10}
                   value={priceSlider}
                   onChange={(e) => setPriceSlider(Number(e.target.value))}
                   className="w-full accent-[#E11D48] cursor-pointer"
                 />
                 <div className="flex justify-between text-[10px] font-bold text-zinc-500">
-                  <span>0 TL</span>
-                  <span>15.000 TL</span>
+                  <span>{formatPrice(0, undefined, undefined, currentCurrency)}</span>
+                  <span>{formatPrice(maxPrice, undefined, undefined, currentCurrency)}</span>
                 </div>
               </div>
             </div>

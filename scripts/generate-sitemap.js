@@ -56,6 +56,9 @@ async function generateSitemap() {
   ];
 
   staticRoutes.forEach(route => addRoute(route.path, route.priority));
+  for (const [locale, route] of Object.entries({ ar: '/مناطق-الخدمة', tr: '/hizmet-bolgelerimiz', en: '/service-areas' })) {
+    urls.push({ loc: `${baseUrl}/${locale}${route}`, lastmod: new Date().toISOString(), changefreq: 'monthly', priority: 0.8 });
+  }
 
   // Dynamic Services
   const services = ['phone', 'laptop', 'robot', 'watch', 'tablet', 'headphones'];
@@ -113,7 +116,8 @@ async function generateSitemap() {
     fs.mkdirSync(publicDir, { recursive: true });
   }
 
-  const outputPath = path.join(publicDir, 'sitemap.xml');
+  // Diagnostic export only: /sitemap.xml is owned by app/sitemap.ts.
+  const outputPath = path.join(publicDir, 'sitemap-export.xml');
   fs.writeFileSync(outputPath, xml, 'utf8');
   console.log(`Successfully generated and wrote sitemap.xml to ${outputPath} (${urls.length} URLs)`);
 }

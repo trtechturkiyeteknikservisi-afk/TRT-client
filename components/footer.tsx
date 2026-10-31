@@ -1,86 +1,25 @@
-'use client';
-
-import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import { Link } from '@/i18n/routing';
-import { useTranslations, useLocale } from 'next-intl';
-import { useTheme } from 'next-themes';
-import axios from 'axios';
-import { cn } from '@/lib/utils';
+import { getTranslations } from 'next-intl/server';
 import { getLocalizedPath } from '@/lib/localized-routes';
-import { 
-  InstagramIcon, 
-  FacebookIcon, 
-  YoutubeIcon, 
-  TiktokIcon, 
-  SnapchatIcon, 
-  TelegramIcon, 
-  WhatsappIcon, 
-  LinkedinIcon, 
-  PinterestIcon 
-} from './social-icons';
+import { fetchPublicServices, serviceLinks as buildServiceLinks } from '@/lib/public-services';
+import { areasLabel } from '@/lib/service-areas';
 
-const socialLinks = [
-  { icon: WhatsappIcon, href: 'https://wa.me/908508401505', label: 'WhatsApp', color: 'hover:bg-[#25D366]', brandColor: '#25D366' },
-  { icon: InstagramIcon, href: 'https://www.instagram.com/trtservis?igsh=MXcxZ25rNjNydjYxZQ%3D%3D&utm_source=qr', label: 'Instagram', color: 'hover:bg-[#E1306C]', brandColor: '#E1306C' },
-  { icon: TiktokIcon, href: 'https://www.tiktok.com/@trtservis', label: 'TikTok', color: 'hover:bg-black', brandColor: '#000000' },
-  { icon: FacebookIcon, href: 'https://www.facebook.com/TRTechServis/', label: 'Facebook', color: 'hover:bg-[#1877F2]', brandColor: '#1877F2' },
-  { icon: YoutubeIcon, href: 'https://youtube.com/@trtservis?si=kb9K3XN-LX4NX-du', label: 'YouTube', color: 'hover:bg-[#FF0000]', brandColor: '#FF0000' },
-  { icon: TelegramIcon, href: 'https://t.me/trtservis', label: 'Telegram', color: 'hover:bg-[#0088cc]', brandColor: '#0088cc' },
-  { icon: SnapchatIcon, href: 'https://snapchat.com/t/pL3vgBfZ', label: 'Snapchat', color: 'hover:bg-[#FFFC00] hover:text-black', brandColor: '#FFFC00' },
-  { icon: LinkedinIcon, href: 'https://www.linkedin.com/company/trtservis/', label: 'LinkedIn', color: 'hover:bg-[#0A66C2]', brandColor: '#0A66C2' },
-  { icon: PinterestIcon, href: 'https://tr.pinterest.com/trtservis/?invite_code=6906950e8ba94d7b8b9a3364db735f0d&sender=1122240938304289862', label: 'Pinterest', color: 'hover:bg-[#E60023]', brandColor: '#E60023' },
-];
-
-export function Footer() {
-  const t = useTranslations('Footer');
-  const locale = useLocale();
-  const { theme } = useTheme();
-  const [mounted, setMounted] = useState(false);
-
-  const defaultServiceLinks = [
-    { name: t('phone_repair'), href: getLocalizedPath('/services/phone', locale) },
-    { name: t('laptop_repair'), href: getLocalizedPath('/services/laptop', locale) },
-    { name: t('tablet_repair'), href: getLocalizedPath('/services/tablet', locale) },
-    { name: t('robot_repair'), href: getLocalizedPath('/services/robot', locale) },
-    { name: t('watch_repair'), href: getLocalizedPath('/services/watch', locale) },
-    { name: t('headphones_repair'), href: getLocalizedPath('/services/kulaklik', locale) },
-    { name: t('pricing_list') || 'Ürünler ve Fiyatlar', href: getLocalizedPath('/urunler', locale) },
+export async function Footer({ locale }: { locale: string }) {
+  const t = await getTranslations({ locale, namespace: 'Footer' });
+  const services = await fetchPublicServices(locale);
+  const fallback = [
+    { slug: 'phone', title: t('phone_repair') },
+    { slug: 'laptop', title: t('laptop_repair') },
+    { slug: 'tablet', title: t('tablet_repair') },
+    { slug: 'robot', title: t('robot_repair') },
+    { slug: 'watch', title: t('watch_repair') },
+    { slug: 'kulaklik', title: t('headphones_repair') },
   ];
-
-  const [serviceLinks, setServiceLinks] = useState(defaultServiceLinks);
-
-  useEffect(() => {
-    setMounted(true);
-    let isMounted = true;
-    const fetchServices = async () => {
-      try {
-        const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
-        const res = await axios.get(`${API_URL}/content/services?locale=${locale}`);
-        if (isMounted && Array.isArray(res.data)) {
-          const links = res.data.map((item: any) => {
-            const rawSlug = item.slug || (item.link ? String(item.link).replace(/^\/?services\/?/, '') : '');
-            const serviceInternalRoute = `/services/${rawSlug}`;
-            const targetHref = (item.link && String(item.link).startsWith('http'))
-              ? item.link
-              : getLocalizedPath(serviceInternalRoute, locale);
-
-            return {
-              name: item.title,
-              href: targetHref
-            };
-          });
-          links.push({
-            name: t('pricing_list') || 'Ürünler ve Fiyatlar',
-            href: getLocalizedPath('/urunler', locale)
-          });
-          setServiceLinks(links);
-        }
-      } catch (e) {}
-    };
-    fetchServices();
-    return () => { isMounted = false; };
-  }, [locale, t]);
+  const serviceLinks = [
+    ...buildServiceLinks(services ?? fallback, locale),
+    { name: t('pricing_list'), href: getLocalizedPath('/urunler', locale) },
+  ];
 
   const footerLinks = [
     {
@@ -92,6 +31,7 @@ export function Footer() {
       links: [
         { name: locale === 'ar' ? 'المنتجات والأسعار' : locale === 'en' ? 'Products & Pricing' : 'Ürünler ve Fiyatlar', href: getLocalizedPath('/urunler', locale) },
         { name: t('about_us'), href: getLocalizedPath('/about-us', locale) },
+        { name: areasLabel(locale), href: getLocalizedPath('/service-areas', locale) },
         { name: t('works'), href: getLocalizedPath('/our-works', locale) },
         { name: t('blog'), href: getLocalizedPath('/blog', locale) },
         { name: t('policy'), href: getLocalizedPath('/policies', locale) },
@@ -205,6 +145,9 @@ export function Footer() {
 
         <div className="border-t pt-8 text-center text-muted-foreground">
           <p className="text-xs font-bold uppercase tracking-widest">{t('copyright', { year: new Date().getFullYear() })}</p>
+          <p className="mt-2 text-[10px]">
+            IP geolocation data by <a href="https://www.maxmind.com" target="_blank" rel="noopener noreferrer" className="underline">MaxMind</a> (GeoLite2).
+          </p>
         </div>
       </div>
     </footer>

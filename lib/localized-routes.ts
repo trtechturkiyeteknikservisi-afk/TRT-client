@@ -11,6 +11,12 @@ export interface RouteMapping {
 }
 
 export const ROUTE_MAPPINGS: RouteMapping[] = [
+  {
+    internal: '/service-areas',
+    ar: '/مناطق-الخدمة',
+    tr: '/hizmet-bolgelerimiz',
+    en: '/service-areas'
+  },
   // Products
   {
     internal: '/urunler',

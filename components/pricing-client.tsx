@@ -90,7 +90,7 @@ export function PricingClient() {
   const locale = useLocale() as 'ar' | 'en' | 'tr';
   const isRTL = locale === 'ar';
   const { settings } = useSettings();
-  const { formatPrice, currentCurrency, currencySymbol } = useCurrency();
+  const { formatPrice, convertPrice, currentCurrency, currencySymbol } = useCurrency();
 
   const [items, setItems] = useState<PricingItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -148,15 +148,6 @@ export function PricingClient() {
         if (pricingRes.status === 'fulfilled') {
           const data = (pricingRes.value.data as PricingItem[]) || [];
           setItems(data);
-          if (data.length > 0) {
-            const highest = Math.max(...data.map(i => i.base_price || 0));
-            const ceiling = Math.ceil(highest / 1000) * 1000 || 50000;
-            setMaxDbPrice(ceiling);
-            setPriceRange([0, ceiling]);
-          } else {
-            setMaxDbPrice(0);
-            setPriceRange([0, 0]);
-          }
         }
 
         // 2. Process Dynamic Banners
@@ -229,6 +220,14 @@ export function PricingClient() {
     return [allTab, ...dynamicTabs];
   }, [items, systemServices, locale, t]);
 
+  useEffect(() => {
+    const highest = items.length ? Math.max(...items.map(item => convertPrice(item.base_price, undefined, item.currency))) : 0;
+    const step = currentCurrency === 'USD' ? 10 : currentCurrency === 'SYP' ? 1000 : 100;
+    const ceiling = Math.ceil(highest / step) * step;
+    setMaxDbPrice(ceiling);
+    setPriceRange([0, ceiling]);
+  }, [items, convertPrice, currentCurrency]);
+
   // Auto-reset selectedCategory if the selected category is no longer present in categoryTabs
   useEffect(() => {
     if (selectedCategory !== 'all' && !categoryTabs.some(c => c.id === selectedCategory)) {
@@ -297,7 +296,8 @@ export function PricingClient() {
       if (selectedSeries !== 'all' && item.series !== selectedSeries) return false;
 
       // Price filter
-      if (maxDbPrice > 0 && (item.base_price < priceRange[0] || item.base_price > priceRange[1])) return false;
+      const price = convertPrice(item.base_price, undefined, item.currency);
+      if (maxDbPrice > 0 && (price < priceRange[0] || price > priceRange[1])) return false;
 
       // Quality filter
       if (selectedQuality !== 'all') {
@@ -325,13 +325,13 @@ export function PricingClient() {
       }
       return true;
     }).sort((a, b) => {
-      if (sortBy === 'price_asc') return a.base_price - b.base_price;
-      if (sortBy === 'price_desc') return b.base_price - a.base_price;
+      if (sortBy === 'price_asc') return convertPrice(a.base_price, undefined, a.currency) - convertPrice(b.base_price, undefined, b.currency);
+      if (sortBy === 'price_desc') return convertPrice(b.base_price, undefined, b.currency) - convertPrice(a.base_price, undefined, a.currency);
       if (a.is_popular && !b.is_popular) return -1;
       if (!a.is_popular && b.is_popular) return 1;
       return a.sort_order - b.sort_order;
     });
-  }, [categoryFilteredItems, selectedBrand, selectedService, selectedSeries, selectedQuality, priceRange, maxDbPrice, search, sortBy, locale]);
+  }, [categoryFilteredItems, selectedBrand, selectedService, selectedSeries, selectedQuality, priceRange, maxDbPrice, search, sortBy, locale, convertPrice]);
 
   // Series List for Horizontal Chips
   const seriesList = useMemo(() => {
@@ -452,7 +452,7 @@ export function PricingClient() {
 
   const openWhatsAppForModel = (item: PricingItem, qualityName?: string, price?: number) => {
     const serviceName = getLocalizedServiceName(item);
-    const qualityText = qualityName ? ` (${qualityName} - ${formatPrice(price || 0)})` : '';
+    const qualityText = qualityName ? ` (${qualityName} - ${formatPrice(price || 0, undefined, undefined, item.currency)})` : '';
     const message = locale === 'ar'
       ? `مرحباً، أود الاستفسار وطلب ${serviceName} لجهاز ${item.model_name}${qualityText} ومعرفة التوافر والشحن.`
       : locale === 'en'
@@ -854,11 +854,11 @@ export function PricingClient() {
 
                   <div className="flex items-center gap-2 text-xs font-bold">
                     <div className="flex-1 bg-background border border-border rounded-lg px-2.5 py-1.5 text-center text-foreground">
-                      {priceRange[0].toLocaleString('tr-TR')} ₺
+                      {formatPrice(priceRange[0], undefined, undefined, currentCurrency)}
                     </div>
                     <span className="text-muted-foreground">-</span>
                     <div className="flex-1 bg-background border border-border rounded-lg px-2.5 py-1.5 text-center text-foreground">
-                      {priceRange[1].toLocaleString('tr-TR')} ₺
+                      {formatPrice(priceRange[1], undefined, undefined, currentCurrency)}
                     </div>
                   </div>
 
@@ -866,7 +866,7 @@ export function PricingClient() {
                     type="range"
                     min={0}
                     max={maxDbPrice}
-                    step={100}
+                    step={currentCurrency === 'USD' ? 1 : currentCurrency === 'SYP' ? 1000 : 10}
                     value={priceRange[1]}
                     onChange={(e) => setPriceRange([priceRange[0], Number(e.target.value)])}
                     className="w-full accent-[#E11D48] cursor-pointer"
@@ -1255,7 +1255,7 @@ export function PricingClient() {
                         <div className="space-y-2 pt-2 border-t border-border">
                           <div className="flex items-baseline justify-between">
                             <span className="text-base sm:text-lg font-black text-foreground tracking-tight">
-                              {formatPrice(item.base_price, item.max_price)}
+                              {formatPrice(item.base_price, item.max_price, undefined, item.currency)}
                             </span>
                             {hasQualities && item.quality_options.length > 1 && (
                               <button
@@ -1281,7 +1281,7 @@ export function PricingClient() {
                                     {getLocalizedQualityName(q)}
                                   </span>
                                   <span className="font-black text-foreground shrink-0">
-                                    {formatPrice(q.price)}
+                                    {formatPrice(q.price, undefined, undefined, item.currency)}
                                   </span>
                                 </div>
                               ))}
@@ -1358,7 +1358,7 @@ export function PricingClient() {
                             {getLocalizedWarranty(item.warranty)}
                           </td>
                           <td className="py-3 px-4 font-black text-foreground text-sm whitespace-nowrap">
-                            {formatPrice(item.base_price, item.max_price)}
+                            {formatPrice(item.base_price, item.max_price, undefined, item.currency)}
                           </td>
                           <td className="py-3 px-4 text-center">
                             <div className="flex items-center justify-center gap-1.5">
@@ -1624,7 +1624,7 @@ export function PricingClient() {
                     >
                       {bookingModalItem.quality_options.map((q, idx) => (
                         <option key={idx} value={getLocalizedQualityName(q)}>
-                          {getLocalizedQualityName(q)} - {formatPrice(q.price)}
+                          {getLocalizedQualityName(q)} - {formatPrice(q.price, undefined, undefined, bookingModalItem.currency)}
                         </option>
                       ))}
                     </select>

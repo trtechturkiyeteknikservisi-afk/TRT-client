@@ -38,6 +38,7 @@ export function adminPermissionForPath(path: string): string | null {
     ['verification', 'MANAGE_VERIFICATIONS'],
     ['policy-terms', 'MANAGE_SETTINGS'],
     ['services', 'MANAGE_SETTINGS'],
+    ['service-areas', 'MANAGE_SETTINGS'],
     ['pricing', 'MANAGE_PRODUCTS'],
     ['settings', 'MANAGE_SETTINGS'],
     ['employees', 'MANAGE_USERS'],

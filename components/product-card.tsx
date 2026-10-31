@@ -27,6 +27,7 @@ export interface ProductItem {
   service_name_ar?: string;
   price?: number;
   base_price?: number;
+  currency?: string;
   max_price?: number;
   image?: string;
   image_url?: string;
@@ -206,7 +207,7 @@ export function ProductCard({
         >
           <div className="flex items-baseline justify-between">
             <span className="text-base sm:text-lg font-black text-foreground tracking-tight">
-              {formatPrice(priceVal, maxPriceVal)}
+              {formatPrice(priceVal, maxPriceVal, undefined, product.currency)}
             </span>
             <Link
               href={productUrl}
@@ -226,6 +227,7 @@ export function ProductCard({
                     id: product.id,
                     title: product.title_tr || product.model_name || displayTitle,
                     price: priceVal,
+                    currency: product.currency,
                     image: displayImage,
                     brand: product.brand,
                     category: product.category || product.device_type,

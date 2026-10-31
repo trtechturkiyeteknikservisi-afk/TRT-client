@@ -76,7 +76,7 @@ export async function generateMetadata({
   const arUrl = getLocalizedUrl(internalRoute, 'ar');
 
   return {
-    title: `${serviceTitle} | TRT Teknik Servis`,
+    title: `${serviceTitle} | TR TECH Teknik Servis`,
     description: serviceDesc,
     keywords: `${serviceTitle}, ${type} tamiri, ${type} repair, TRT teknik servis, Bursa`,
 

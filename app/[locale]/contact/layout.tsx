@@ -1,3 +1,4 @@
+import { pageTitle } from '@/lib/site-metadata';
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 
@@ -14,7 +15,7 @@ export async function generateMetadata({
   });
 
   return {
-    title: t('title'),
+    title: pageTitle(t('title')),
     description: t('description'),
     keywords: t('keywords'),
 

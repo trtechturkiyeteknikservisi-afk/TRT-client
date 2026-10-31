@@ -1,28 +1,14 @@
-import type { Metadata } from 'next';
-import { getTranslations, setRequestLocale } from 'next-intl/server';
-import { PricingClient } from '@/components/pricing-client';
+import { permanentRedirect } from 'next/navigation';
+import { catalogUrl } from '@/lib/catalog-urls';
 
-export async function generateMetadata({
-  params,
-}: {
+export default async function LegacyPricingPage({ params, searchParams }: {
   params: Promise<{ locale: string }>;
-}): Promise<Metadata> {
-  const { locale } = await params;
-  const t = await getTranslations({ locale, namespace: 'Metadata.Pricing' });
-
-  return {
-    title: t('title'),
-    description: t('description'),
-    keywords: t('keywords'),
-  };
-}
-
-export default async function TamirFiyatlariPage({
-  params,
-}: {
-  params: Promise<{ locale: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { locale } = await params;
-  setRequestLocale(locale);
-  return <PricingClient />;
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(await searchParams || {})) {
+    if (typeof value === 'string') query.set(key, value);
+  }
+  permanentRedirect(catalogUrl(locale, query));
 }

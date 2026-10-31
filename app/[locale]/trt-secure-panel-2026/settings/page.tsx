@@ -12,12 +12,17 @@ import { useTranslations, useLocale } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { useRouter } from '@/i18n/routing';
 import toast from 'react-hot-toast';
+import { useSettings } from '@/components/settings-provider';
+import { AdminCurrencyOptions, DEFAULT_CURRENCY_OPTIONS, type CountryCurrencyRule } from '@/components/admin-currency-options';
+import { countryCurrencyOverrides, defaultProductCurrency, isCurrencyCode, manualCurrencies } from '@/lib/currency';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
 
 export default function SettingsPage() {
   const t = useTranslations('Admin');
   const locale = useLocale() as 'ar' | 'en' | 'tr';
+  const { refreshSettings } = useSettings();
+  const [countryRules, setCountryRules] = useState<CountryCurrencyRule[]>([]);
   const initialLang = (['ar', 'en', 'tr'].includes(locale) ? locale : 'tr') as 'ar' | 'en' | 'tr';
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
@@ -43,6 +48,10 @@ export default function SettingsPage() {
     exchange_rate_try_syp: '390',
     exchange_rate_usd_syp: '15000',
     arabic_currency: 'SYP',
+    currency_display_mode: 'country',
+    syria_currency: 'USD',
+    international_currency: 'USD',
+    ...DEFAULT_CURRENCY_OPTIONS,
     username: '',
     password: '',
     confirmPassword: ''
@@ -61,6 +70,8 @@ export default function SettingsPage() {
       setUser(parsedUser);
       
       const data = settingsResponse.data as any;
+      setCountryRules(Object.entries(countryCurrencyOverrides(data.currency_country_overrides))
+        .map(([country, currency]) => ({ country, currency })));
       setSettingsForm((prev) => ({
         ...prev,
         whatsapp: data.whatsapp || '',
@@ -80,6 +91,14 @@ export default function SettingsPage() {
         exchange_rate_try_syp: data.exchange_rate_try_syp || '390',
         exchange_rate_usd_syp: data.exchange_rate_usd_syp || '15000',
         arabic_currency: data.arabic_currency || 'SYP',
+        currency_display_mode: data.currency_display_mode || 'country',
+        syria_currency: data.syria_currency || 'USD',
+        international_currency: data.international_currency || 'USD',
+        default_product_currency: defaultProductCurrency(data),
+        turkey_currency: isCurrencyCode(data.turkey_currency) ? data.turkey_currency : 'TRY',
+        fixed_display_currency: isCurrencyCode(data.fixed_display_currency) ? data.fixed_display_currency : 'USD',
+        currency_selector_enabled: data.currency_selector_enabled === 'false' || data.currency_selector_enabled === false ? 'false' : 'true',
+        manual_display_currencies: JSON.stringify(manualCurrencies(data)),
         username: parsedUser?.username || ''
       }));
     } catch (err: any) {
@@ -95,6 +114,15 @@ export default function SettingsPage() {
 
   const handleUpdate = async (event?: React.FormEvent) => {
     if (event) event.preventDefault();
+    const savedCountryRules = countryRules.filter(rule => rule.country.trim());
+    const seenCountries = new Set<string>();
+    for (const rule of savedCountryRules) {
+      if (!/^[A-Z]{2}$/.test(rule.country) || ['TR', 'SY'].includes(rule.country) || seenCountries.has(rule.country) || !isCurrencyCode(rule.currency)) {
+        toast.error(locale === 'ar' ? 'راجع قائمة الدول بدون تكرار. لتركيا وسوريا استخدم الحقول المخصصة لهما.' : locale === 'en' ? 'Check the country list for duplicate selections. Turkey and Syria have dedicated fields.' : 'Ülke listesinde tekrar eden seçimleri kontrol edin. Türkiye ve Suriye için kendi alanlarını kullanın.');
+        return;
+      }
+      seenCountries.add(rule.country);
+    }
     const token = localStorage.getItem('token');
     setActionLoading(true);
     try {
@@ -116,7 +144,16 @@ export default function SettingsPage() {
         exchange_rate_usd_try: settingsForm.exchange_rate_usd_try,
         exchange_rate_try_syp: settingsForm.exchange_rate_try_syp,
         exchange_rate_usd_syp: settingsForm.exchange_rate_usd_syp,
-        arabic_currency: settingsForm.arabic_currency || 'SYP'
+        arabic_currency: settingsForm.arabic_currency || 'SYP',
+        currency_display_mode: settingsForm.currency_display_mode,
+        syria_currency: settingsForm.syria_currency,
+        international_currency: settingsForm.international_currency,
+        default_product_currency: settingsForm.default_product_currency,
+        turkey_currency: settingsForm.turkey_currency,
+        fixed_display_currency: settingsForm.fixed_display_currency,
+        currency_selector_enabled: settingsForm.currency_selector_enabled,
+        manual_display_currencies: settingsForm.manual_display_currencies,
+        currency_country_overrides: JSON.stringify(Object.fromEntries(savedCountryRules.map(rule => [rule.country, rule.currency])))
       }, {
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -139,10 +176,11 @@ export default function SettingsPage() {
       }
 
       toast.success('Settings updated successfully!');
+      await refreshSettings();
       fetchData();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error updating settings', err);
-      toast.error('Failed to update settings.');
+      toast.error(err?.response?.data?.message || 'Failed to update settings.');
     } finally {
       setActionLoading(false);
     }
@@ -228,25 +266,62 @@ export default function SettingsPage() {
                       </div>
                       <div>
                         <h3 className="text-lg font-black tracking-tight uppercase flex items-center gap-2">
-                          <span>{locale === 'ar' ? 'إدارة أسعار الصرف والعملات' : 'Döviz Kurları ve Para Birimleri'}</span>
+                          <span>{locale === 'ar' ? 'إدارة أسعار الصرف والعملات' : locale === 'en' ? 'Exchange rates and currencies' : 'Döviz Kurları ve Para Birimleri'}</span>
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
                             USD / TRY / SYP
                           </span>
                         </h3>
                         <p className="text-xs text-muted-foreground">
                           {locale === 'ar' 
-                            ? 'تتغير عملة الموقع تلقائياً بناءً على اختيار لغة المتصفح: الإنجليزية ($) والتركية (₺)، وتحدد أدناه العملة المعتمدة للواجهة العربية.' 
-                            : 'Site para birimi seçilen dile göre otomatik değişir: İngilizce ($), Türkçe (₺) ve aşağıda seçilen Arapça para birimi.'}
+                            ? 'تحكّم في قاعدة عرض العملة، والعملات الافتراضية للدول والمنتجات الجديدة، واختيار الزائر اليدوي. تبقى الأسعار المحفوظة بعملة كل منتج ويُحوّل عرضها حسب أسعار الصرف أدناه.'
+                            : locale === 'en' ? 'Control display rules, default currencies for countries and new products, and visitor selection. Saved product prices keep their source currencies and use the exchange rates below for display.' : 'Görüntüleme kuralını, ülke ve yeni ürün para birimlerini ve ziyaretçi seçimini yönetin. Kayıtlı fiyatlar kaynak para birimini korur; görüntüleme için aşağıdaki kurlar kullanılır.'}
                         </p>
                       </div>
                   </div>
               </div>
 
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+                <label className="space-y-2 rounded-xl border bg-muted/20 p-4 text-xs font-bold">
+                  <span className="block">{locale === 'ar' ? 'تحديد عملة العرض' : locale === 'en' ? 'Display currency rule' : 'Görüntüleme para birimi kuralı'}</span>
+                  <select value={settingsForm.currency_display_mode}
+                    onChange={event => setSettingsForm(previous => ({ ...previous, currency_display_mode: event.target.value }))}
+                    className="w-full rounded-lg border bg-background p-3 font-bold">
+                    <option value="country">{locale === 'ar' ? 'تلقائي حسب بلد الزائر' : locale === 'en' ? 'Automatic by visitor country' : 'Ziyaretçi ülkesine göre otomatik'}</option>
+                    <option value="language">{locale === 'ar' ? 'حسب اللغة (النظام السابق)' : locale === 'en' ? 'By language (legacy)' : 'Dile göre (önceki sistem)'}</option>
+                    <option value="fixed">{locale === 'ar' ? 'عملة موحّدة لكل الدول واللغات' : locale === 'en' ? 'One currency for all countries and languages' : 'Tüm ülke ve diller için tek para birimi'}</option>
+                  </select>
+                </label>
+                <label className="space-y-2 rounded-xl border bg-muted/20 p-4 text-xs font-bold">
+                  <span className="block">{locale === 'ar' ? 'عملة الزائر داخل سوريا' : locale === 'en' ? 'Currency for Syria' : 'Suriye için para birimi'}</span>
+                  <select value={settingsForm.syria_currency}
+                    onChange={event => setSettingsForm(previous => ({ ...previous, syria_currency: event.target.value }))}
+                    className="w-full rounded-lg border bg-background p-3 font-bold">
+                    <option value="USD">{locale === 'ar' ? 'دولار أمريكي ($)' : 'USD ($)'}</option>
+                    <option value="SYP">{locale === 'ar' ? 'ليرة سورية (ل.س)' : 'SYP'}</option>
+                    <option value="TRY">{locale === 'ar' ? 'ليرة تركية (₺)' : 'TRY (₺)'}</option>
+                  </select>
+                </label>
+                <label className="space-y-2 rounded-xl border bg-muted/20 p-4 text-xs font-bold">
+                  <span className="block">{locale === 'ar' ? 'باقي الدول وتعذر تحديد البلد' : locale === 'en' ? 'Other countries / unknown country' : 'Diğer ülkeler / bilinmeyen ülke'}</span>
+                  <select value={settingsForm.international_currency}
+                    onChange={event => setSettingsForm(previous => ({ ...previous, international_currency: event.target.value }))}
+                    className="w-full rounded-lg border bg-background p-3 font-bold">
+                    <option value="USD">{locale === 'ar' ? 'دولار أمريكي ($)' : 'USD ($)'}</option>
+                    <option value="SYP">{locale === 'ar' ? 'ليرة سورية (ل.س)' : 'SYP'}</option>
+                    <option value="TRY">{locale === 'ar' ? 'ليرة تركية (₺)' : 'TRY (₺)'}</option>
+                  </select>
+                </label>
+              </div>
+
+              <AdminCurrencyOptions locale={locale} value={settingsForm} mode={settingsForm.currency_display_mode}
+                rules={countryRules} onRulesChange={setCountryRules}
+                onChange={changes => setSettingsForm(previous => ({ ...previous, ...changes }))} />
+
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                   {/* 1. Arabic Active Currency Choice */}
-                  <div className="p-4 rounded-xl border bg-muted/20 space-y-2">
+                  {settingsForm.currency_display_mode === 'language' && <div className="p-4 rounded-xl border bg-muted/20 space-y-2">
                       <label className="text-xs font-black uppercase tracking-wider text-foreground block flex items-center justify-between">
-                        <span>{locale === 'ar' ? 'العملة للواجهة العربية' : 'Arapça Para Birimi'}</span>
+                        <span>{locale === 'ar' ? 'العملة الافتراضية للعربية' : 'Arapça varsayılan para birimi'}</span>
                         <span className="text-[10px] text-amber-600 font-bold bg-amber-500/10 px-2 py-0.5 rounded">
                           {settingsForm.arabic_currency || 'SYP'}
                         </span>
@@ -261,9 +336,9 @@ export default function SettingsPage() {
                         <option value="USD">{locale === 'ar' ? '🇺🇸 الدولار الأمريكي (USD)' : '🇺🇸 Dolar (USD)'}</option>
                       </select>
                       <p className="text-[11px] text-muted-foreground font-semibold">
-                        {locale === 'ar' ? 'العملة التي ستظهر تلقائياً لزوار اللغة العربية' : 'Arapça dili seçen müşterilere gösterilecek para birimi'}
+                        {locale === 'ar' ? 'تُستخدم للزائر الجديد حتى يختار عملته بنفسه، ويُحفظ اختياره على جهازه.' : 'Yeni ziyaretçiler için kullanılır. Ziyaretçinin seçimi cihazında hatırlanır.'}
                       </p>
-                  </div>
+                  </div>}
 
                   {/* 2. USD to TRY */}
                   <div className="p-4 rounded-xl border bg-muted/20 space-y-2">

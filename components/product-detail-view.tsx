@@ -18,6 +18,8 @@ import { WhatsappIcon } from './social-icons';
 import { useSettings } from './settings-provider';
 import { ProductCard } from './product-card';
 import toast from 'react-hot-toast';
+import { isStorefrontProduct } from '@/lib/product-types';
+import { productReference } from '@/lib/product-reference';
 
 interface ProductDetailViewProps {
   productId: string;
@@ -34,6 +36,7 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
   const { addToCart, toggleFavorite, isFavorite } = useStore();
 
   const [product, setProduct] = useState<any>(null);
+  const reference = productReference(product?.id);
   const [loading, setLoading] = useState(true);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [quantity, setQuantity] = useState(1);
@@ -50,18 +53,21 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
     let isMounted = true;
     const fetchProduct = async () => {
       setLoading(true);
+      setProduct(null);
       try {
         const [prodRes, allRes] = await Promise.allSettled([
           axios.get<any>(`${API_BASE}/pricing/${encodeURIComponent(cleanId)}`),
           axios.get<any>(`${API_BASE}/pricing`)
         ]);
 
-        if (prodRes.status === 'fulfilled' && prodRes.value.data) {
+        if (prodRes.status === 'fulfilled' && prodRes.value.data && !isStorefrontProduct(prodRes.value.data)) return;
+
+        if (prodRes.status === 'fulfilled' && prodRes.value.data && isStorefrontProduct(prodRes.value.data)) {
           if (isMounted) setProduct(prodRes.value.data);
         } else if (allRes.status === 'fulfilled' && Array.isArray(allRes.value.data)) {
           // Fallback search in all pricing items
           const targetSlug = slugify(cleanId);
-          const found = (allRes.value.data as any[]).find((item: any) => {
+          const found = (allRes.value.data as any[]).filter(isStorefrontProduct).find((item: any) => {
             if (String(item.id) === String(cleanId)) return true;
             if (item.slug && slugify(item.slug) === targetSlug) return true;
             if (slugify(item.model_name) === targetSlug) return true;
@@ -77,7 +83,7 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
 
         // Fetch related products in the same category or brand
         if (allRes.status === 'fulfilled' && Array.isArray(allRes.value.data)) {
-          const all: any[] = allRes.value.data as any[];
+          const all: any[] = (allRes.value.data as any[]).filter(isStorefrontProduct);
           const currentCategory = prodRes.status === 'fulfilled' ? (prodRes.value.data as any)?.device_type : null;
           const currentBrand = prodRes.status === 'fulfilled' ? (prodRes.value.data as any)?.brand : null;
           
@@ -197,7 +203,7 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
   // Formatted price using dynamic currency engine
   const formattedPrice = useMemo(() => {
     if (!product) return '0 ' + currencySymbol;
-    return formatPrice(product.base_price, product.max_price);
+    return formatPrice(product.base_price, product.max_price, undefined, product.currency);
   }, [product, formatPrice, currencySymbol]);
 
   // Plain specs lines if pipe-delimited
@@ -222,10 +228,10 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
   const openWhatsAppOrder = () => {
     if (!product) return;
     const msg = locale === 'ar'
-      ? `مرحباً TR TECH، أود الاستفسار وشراء المنتج التالي:\n- المنتج: ${localizedTitle}\n- الموديل: ${product.model_name}\n- السعر: ${formattedPrice}\n- الكمية: ${quantity}\nرابط المنتج: ${typeof window !== 'undefined' ? window.location.href : ''}`
+      ? `مرحباً TR TECH، أود الاستفسار وشراء المنتج التالي:\n- رقم المنتج: #${reference}\n- المنتج: ${localizedTitle}\n- الموديل: ${product.model_name}\n- السعر: ${formattedPrice}\n- الكمية: ${quantity}\nرابط المنتج: ${typeof window !== 'undefined' ? window.location.href : ''}`
       : locale === 'en'
-        ? `Hello TR TECH, I would like to inquire about and purchase:\n- Product: ${localizedTitle}\n- Model: ${product.model_name}\n- Price: ${formattedPrice}\n- Qty: ${quantity}\nProduct URL: ${typeof window !== 'undefined' ? window.location.href : ''}`
-        : `Merhaba TR TECH, aşağıdaki ürün hakkında bilgi almak ve sipariş vermek istiyorum:\n- Ürün: ${localizedTitle}\n- Model: ${product.model_name}\n- Fiyat: ${formattedPrice}\n- Adet: ${quantity}\nÜrün Linki: ${typeof window !== 'undefined' ? window.location.href : ''}`;
+        ? `Hello TR TECH, I would like to inquire about and purchase:\n- Product ID: #${reference}\n- Product: ${localizedTitle}\n- Model: ${product.model_name}\n- Price: ${formattedPrice}\n- Qty: ${quantity}\nProduct URL: ${typeof window !== 'undefined' ? window.location.href : ''}`
+        : `Merhaba TR TECH, aşağıdaki ürün hakkında bilgi almak ve sipariş vermek istiyorum:\n- Ürün No: #${reference}\n- Ürün: ${localizedTitle}\n- Model: ${product.model_name}\n- Fiyat: ${formattedPrice}\n- Adet: ${quantity}\nÜrün Linki: ${typeof window !== 'undefined' ? window.location.href : ''}`;
 
     window.open(`https://wa.me/${cleanWhatsapp}?text=${encodeURIComponent(msg)}`, '_blank');
   };
@@ -239,6 +245,7 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
       category: product.device_type,
       item_type: product.item_type || 'yedek_parca',
       price: product.base_price || 0,
+      currency: product.currency,
       image: allImages[0] || product.image_url || '/images/spare-parts-screen.jpg',
       specs: localizedSpecs,
       badge: customBadgeLabel || (product.item_type === 'cihaz' ? 'Cihaz' : 'Yedek Parça'),
@@ -452,6 +459,10 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
                   {localizedTitle}
                 </p>
               )}
+              {reference && <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <span>{locale === 'ar' ? 'رقم المنتج' : locale === 'en' ? 'Product ID' : 'Ürün No'}:</span>
+                <bdi dir="ltr" className="select-all rounded-md border border-border bg-muted/50 px-2 py-0.5 font-mono text-xs font-bold text-foreground">#{reference}</bdi>
+              </p>}
             </div>
 
             {/* Price Box */}
@@ -534,14 +545,6 @@ export function ProductDetailView({ productId }: ProductDetailViewProps) {
 
             {/* Trust Points */}
             <div className="p-4 rounded-xl border border-border bg-card/60 space-y-2 text-xs text-muted-foreground font-semibold">
-              <div className="flex items-center gap-2">
-                <Check size={14} className="text-emerald-500 shrink-0" />
-                <span>{locale === 'ar' ? 'فحص فني مجاني ومطابقة 100% للموديل' : '%100 Uyumlu & Orijinal Parça Garantisi'}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Check size={14} className="text-emerald-500 shrink-0" />
-                <span>{locale === 'ar' ? 'توصيل سريع مع إمكانية الدفع عند الاستلام' : 'Hızlı kargo ve kapıda ödeme seçeneği'}</span>
-              </div>
               <div className="flex items-center gap-2">
                 <Check size={14} className="text-emerald-500 shrink-0" />
                 <span>{locale === 'ar' ? 'فريق دعم فني متواصل 7/24' : '7/24 Kesintisiz Uzman Teknik Destek'}</span>

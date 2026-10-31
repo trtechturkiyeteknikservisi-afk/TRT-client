@@ -19,7 +19,8 @@ export function matchesCategory(item: StoreProduct, category: string): boolean {
   };
   const selected = normalizeCategory(category);
   return selected === 'yedek_parca'
-    ? normalizeCategory(item.category) === selected || item.item_type === 'yedek_parca'
+    ? item.item_type !== 'cihaz' && item.item_type !== 'servis' &&
+      (normalizeCategory(item.category) === selected || item.item_type === 'yedek_parca')
     : normalizeCategory(item.category) === selected;
 }
 
@@ -28,7 +29,9 @@ export function matchesBrand(item: StoreProduct, brand: string): boolean {
 }
 
 export function matchesPart(item: StoreProduct, part: string): boolean {
-  return !part || part === 'all' || normalizeFilterValue(item.part_type || '') === normalizeFilterValue(part);
+  return !part || part === 'all' ||
+    (item.item_type !== 'cihaz' && item.item_type !== 'servis' &&
+      normalizeFilterValue(item.part_type || '') === normalizeFilterValue(part));
 }
 
 export function matchesModel(item: StoreProduct, model: string): boolean {
@@ -58,7 +61,7 @@ function optionsFor(products: StoreProduct[], values: (item: StoreProduct) => st
 export function catalogFilterOptions(products: StoreProduct[], category: string, part: string, brand: string) {
   const categoryItems = products.filter(item => matchesCategory(item, category));
   return {
-    parts: optionsFor(categoryItems.filter(item => matchesBrand(item, brand)), item => [item.part_type || '']),
+    parts: optionsFor(categoryItems.filter(item => matchesBrand(item, brand) && item.item_type !== 'cihaz' && item.item_type !== 'servis'), item => [item.part_type || '']),
     brands: optionsFor(categoryItems.filter(item => matchesPart(item, part)), item => [item.brand || '']),
     models: optionsFor(categoryItems.filter(item => matchesPart(item, part) && matchesBrand(item, brand)),
       item => item.compatible_models || []),

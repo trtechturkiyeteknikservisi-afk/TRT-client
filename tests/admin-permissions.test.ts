@@ -11,7 +11,7 @@ test('product employees can enter products without inheriting site settings or e
   assert.equal(adminLandingPath(editor), '/trt-secure-panel-2026/pricing');
   assert.equal(adminPermissionForPath('/trt-secure-panel-2026/pricing'), 'MANAGE_PRODUCTS');
   for (const page of ['analytics', 'contacts', 'blogs', 'reviews', 'faqs', 'portfolio', 'banners',
-    'verification', 'services', 'policy-terms', 'settings', 'employees']) {
+    'verification', 'services', 'service-areas', 'policy-terms', 'settings', 'employees']) {
     const permission = adminPermissionForPath('/trt-secure-panel-2026/' + page);
     assert.ok(permission);
     assert.equal(hasAdminPermission(editor, permission!), false, page + ' stays hidden and locked');

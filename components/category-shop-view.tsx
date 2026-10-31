@@ -1,5 +1,9 @@
 'use client';
 
+import { isStorefrontProduct } from '@/lib/product-types';
+
+import { brandFromPath, brandSlug, catalogUrl } from '@/lib/catalog-urls';
+
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import axios from 'axios';
 import Image from 'next/image';
@@ -13,7 +17,8 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { useLocale } from 'next-intl';
-import { Link, useRouter } from '@/i18n/routing';
+import { Link } from '@/i18n/routing';
+import { useRouter } from 'next/navigation';
 import { cn, getProductUrl } from '@/lib/utils';
 import { useStore } from './store-context';
 import { useCurrency } from './currency-context';
@@ -36,6 +41,8 @@ interface CategoryShopViewProps {
   initialSearch?: string;
   initialPart?: string;
   initialModel?: string;
+  initialCatalog?: StoreProduct[];
+  initialItems?: StoreProduct[];
 }
 
 export function CategoryShopView({ 
@@ -43,12 +50,14 @@ export function CategoryShopView({
   initialBrand = 'all',
   initialSearch = '',
   initialPart = 'all',
-  initialModel = 'all'
+  initialModel = 'all',
+  initialCatalog,
+  initialItems = []
 }: CategoryShopViewProps) {
   const locale = useLocale();
   const router = useRouter();
   const { addToCart, toggleFavorite, isFavorite } = useStore();
-  const { formatPrice, currentCurrency, currencySymbol } = useCurrency();
+  const { formatPrice, convertPrice, currentCurrency, currencySymbol } = useCurrency();
 
   // Active filter states
   const [selectedCategory, setSelectedCategory] = useState<string>(categorySlug || 'all');
@@ -68,13 +77,13 @@ export function CategoryShopView({
   const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState<boolean>(false);
   const [showAllTypes, setShowAllTypes] = useState<boolean>(false);
   const [categories, setCategories] = useState<typeof STORE_CATEGORIES>(STORE_CATEGORIES);
-  const [liveProducts, setLiveProducts] = useState<StoreProduct[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [liveProducts, setLiveProducts] = useState<StoreProduct[]>(initialCatalog || []);
+  const [catalogLoading, setCatalogLoading] = useState(!initialCatalog);
   const [catalogError, setCatalogError] = useState(false);
-  const [pageProducts, setPageProducts] = useState<StoreProduct[]>([]);
+  const [pageProducts, setPageProducts] = useState<StoreProduct[]>(initialItems);
   const [productsLoading, setProductsLoading] = useState(false);
   const [productsError, setProductsError] = useState(false);
-  const [loadedPageIds, setLoadedPageIds] = useState('');
+  const [loadedPageIds, setLoadedPageIds] = useState(initialItems.map(item => item.id.replace(/^db-/, '')).join(','));
   const [reloadKey, setReloadKey] = useState(0);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [itemsPerPage, setItemsPerPage] = useState<number>(16);
@@ -202,7 +211,6 @@ export function CategoryShopView({
     const nextQ = updated.q !== undefined ? updated.q : searchVal;
     const nextSort = updated.sort !== undefined ? updated.sort : sortOrder;
 
-    const basePath = getLocalizedUrl('/urunler', locale);
     const params = new URLSearchParams();
 
     // 1. Category (Always add to URL whenever a category is selected)
@@ -246,8 +254,16 @@ export function CategoryShopView({
       params.set('sort', nextSort);
     }
 
-    const queryString = params.toString();
-    const finalUrl = queryString ? `${basePath}?${queryString}` : basePath;
+    const finalUrl = catalogUrl(locale, params);
+
+    // Brand landings have their own server-rendered content and metadata.
+    // Navigate through Next when changing brands instead of retaining another brand's page title.
+    const nextBrandPath = nextBrand && nextBrand !== 'all' ? brandSlug(nextBrand) : null;
+    if (brandFromPath(window.location.pathname) !== nextBrandPath) {
+      if (replace) router.replace(finalUrl, { scroll: false });
+      else router.push(finalUrl, { scroll: false });
+      return;
+    }
 
     if (replace) {
       window.history.replaceState({
@@ -330,7 +346,8 @@ export function CategoryShopView({
         const params = new URLSearchParams(window.location.search);
         const urlCat = params.get('category');
         const urlPart = params.get('part');
-        const urlBrand = params.get('brand');
+        const pathBrand = brandFromPath(window.location.pathname);
+        const urlBrand = params.get('brand') || (pathBrand ? pathBrand === brandSlug(initialBrand) ? initialBrand : pathBrand.replace(/-/g, ' ') : null);
         const urlSeries = params.get('series');
         const urlType = params.get('type');
         const urlQuality = params.get('quality');
@@ -347,7 +364,8 @@ export function CategoryShopView({
         setSelectedBrand(urlBrand || 'all');
         setSelectedModel(params.get('model') || 'all');
         setSelectedSeries(urlSeries || 'all');
-        setSelectedTypeFilters(urlType ? urlType.split(',').filter(Boolean) : ['all']);
+        const types = urlType?.split(',').filter(type => type && isStorefrontProduct({ item_type: type })) || [];
+        setSelectedTypeFilters(types.length ? types : ['all']);
         setSelectedQuality(urlQuality ? urlQuality.split(',').filter(Boolean) : []);
         setSearchVal(urlQ || '');
         setSortOrder(urlSort || 'popular');
@@ -382,7 +400,7 @@ export function CategoryShopView({
   // Fetch live products, dynamic categories & real service banners from backend
   useEffect(() => {
     let isMounted = true;
-    setCatalogLoading(true);
+    if (!initialCatalog) setCatalogLoading(true);
     setCatalogError(false);
     const fetchData = async () => {
       try {
@@ -427,7 +445,7 @@ export function CategoryShopView({
         const res = await axios.get(`${API_URL}/pricing/catalog`);
         if (isMounted) {
           if (Array.isArray(res.data) && res.data.length > 0) {
-            const mapped = res.data.map((item: any) => mapPricingProduct(item, locale));
+            const mapped = res.data.filter(isStorefrontProduct).map((item: any) => mapPricingProduct(item, locale));
             setLiveProducts(mapped);
           } else {
             // User deleted all templates or table is empty -> show empty!
@@ -435,7 +453,7 @@ export function CategoryShopView({
           }
         }
       } catch (e) {
-        if (isMounted) { setLiveProducts([]); setCatalogError(true); }
+        if (isMounted && !initialCatalog) { setLiveProducts([]); setCatalogError(true); }
       } finally {
         if (isMounted) setCatalogLoading(false);
       }
@@ -460,14 +478,15 @@ export function CategoryShopView({
   // Min & Max prices derived strictly from actual products in database
   const minAvailablePrice = useMemo(() => {
     if (allAvailableProducts.length === 0) return 0;
-    return Math.min(...allAvailableProducts.map(p => p.price || 0));
-  }, [allAvailableProducts]);
+    return Math.floor(Math.min(...allAvailableProducts.map(p => convertPrice(p.price, undefined, p.currency))));
+  }, [allAvailableProducts, convertPrice]);
 
   const maxAvailablePrice = useMemo(() => {
     if (allAvailableProducts.length === 0) return 75000;
-    const highest = Math.max(...allAvailableProducts.map(p => p.price || 0));
-    return Math.ceil(highest / 500) * 500 || 75000;
-  }, [allAvailableProducts]);
+    const highest = Math.max(...allAvailableProducts.map(p => convertPrice(p.price, undefined, p.currency)));
+    const step = currentCurrency === 'USD' ? 10 : currentCurrency === 'SYP' ? 1000 : 100;
+    return Math.ceil(highest / step) * step || step;
+  }, [allAvailableProducts, convertPrice, currentCurrency]);
 
   // Sync price slider range when products load
   useEffect(() => {
@@ -567,7 +586,7 @@ export function CategoryShopView({
       if (p.item_type && p.item_type.trim()) distinctTypes.add(p.item_type.trim());
     });
     // Preserve old bookmarked type filters, while part selection lives above.
-    selectedTypeFilters.filter(type => type !== 'all').forEach(type => distinctTypes.add(type));
+    selectedTypeFilters.filter(type => type !== 'all' && isStorefrontProduct({ item_type: type })).forEach(type => distinctTypes.add(type));
 
     if (distinctTypes.size === 0) return [];
 
@@ -711,7 +730,8 @@ export function CategoryShopView({
       }
 
       // 8. Price slider
-      if (item.price < minPrice || item.price > priceSlider) {
+      const displayedPrice = convertPrice(item.price, undefined, item.currency);
+      if (displayedPrice < minPrice || displayedPrice > priceSlider) {
         return false;
       }
 
@@ -734,12 +754,12 @@ export function CategoryShopView({
 
       return true;
     }).sort((a, b) => {
-      if (sortOrder === 'price-asc') return a.price - b.price;
-      if (sortOrder === 'price-desc') return b.price - a.price;
+      if (sortOrder === 'price-asc') return convertPrice(a.price, undefined, a.currency) - convertPrice(b.price, undefined, b.currency);
+      if (sortOrder === 'price-desc') return convertPrice(b.price, undefined, b.currency) - convertPrice(a.price, undefined, a.currency);
       if (sortOrder === 'newest') return Number(b.id.replace(/^db-/, '')) - Number(a.id.replace(/^db-/, ''));
       return (b.is_popular ? 1 : 0) - (a.is_popular ? 1 : 0);
     });
-  }, [allAvailableProducts, selectedCategory, selectedPart, selectedBrand, selectedSeries, selectedModel, selectedTypeFilters, selectedQuality, selectedColors, minPrice, priceSlider, searchVal, sortOrder]);
+  }, [allAvailableProducts, selectedCategory, selectedPart, selectedBrand, selectedSeries, selectedModel, selectedTypeFilters, selectedQuality, selectedColors, minPrice, priceSlider, searchVal, sortOrder, convertPrice]);
 
   const activeCategoryObj = categories.find(c => c.id === selectedCategory) || STORE_CATEGORIES.find(c => c.id === selectedCategory);
   const activePartObj = dynamicPartsMenu.find(p => p.id === selectedPart);
@@ -798,7 +818,7 @@ export function CategoryShopView({
         if (!Array.isArray(data)) throw new Error('Invalid catalog response');
         if (data.length !== pageIds.split(',').length) throw new Error('Catalog changed; refresh the filter index');
         if (active) {
-          setPageProducts(data.map(item => mapPricingProduct(item, locale)));
+          setPageProducts(data.filter(isStorefrontProduct).map(item => mapPricingProduct(item, locale)));
           setLoadedPageIds(pageIds);
         }
       } catch {
@@ -1205,6 +1225,7 @@ export function CategoryShopView({
                   return { ...option, label: (locale === 'ar' ? part?.label_ar : locale === 'en' ? part?.label_en : part?.label_tr) || option.label };
                 })}
                 brands={filterOptions.brands} models={filterOptions.models}
+                brandHref={brand => catalogUrl(locale, new URLSearchParams({ ...(selectedCategory !== 'all' ? { category: selectedCategory } : {}), ...(selectedPart !== 'all' ? { part: selectedPart } : {}), brand }))}
                 onPart={handlePartSelect} onBrand={handleBrandSelect} onModel={handleModelSelect}
                 onClear={clearDeviceSelection} loading={catalogLoading}
               />
@@ -1334,7 +1355,7 @@ export function CategoryShopView({
                         <span className="text-muted-foreground uppercase">
                           {locale === 'ar' ? 'نطاق السعر' : 'Fiyat Aralığı'}
                         </span>
-                        <span className="text-[#E11D48] font-bold">{formatPrice(priceSlider)}</span>
+                        <span className="text-[#E11D48] font-bold">{formatPrice(priceSlider, undefined, undefined, currentCurrency)}</span>
                       </div>
 
                       {/* Min & Max Inputs */}
@@ -1347,7 +1368,7 @@ export function CategoryShopView({
                             onChange={(e) => setMinPrice(Number(e.target.value))}
                             className="w-full bg-transparent text-foreground font-bold outline-hidden text-xs"
                           />
-                          <span className="text-muted-foreground text-[10px]">TL</span>
+                          <span className="text-muted-foreground text-[10px]">{currencySymbol}</span>
                         </div>
                         <span className="text-muted-foreground">-</span>
                         <div className="flex-1 bg-background border border-border rounded-lg px-2.5 py-1.5 flex items-center">
@@ -1358,7 +1379,7 @@ export function CategoryShopView({
                             onChange={(e) => setPriceSlider(Number(e.target.value))}
                             className="w-full bg-transparent text-foreground font-bold outline-hidden text-xs"
                           />
-                          <span className="text-muted-foreground text-[10px]">TL</span>
+                          <span className="text-muted-foreground text-[10px]">{currencySymbol}</span>
                         </div>
                       </div>
 
@@ -1366,7 +1387,7 @@ export function CategoryShopView({
                         type="range"
                         min={minAvailablePrice}
                         max={maxAvailablePrice}
-                        step="100"
+                        step={currentCurrency === 'USD' ? 1 : currentCurrency === 'SYP' ? 1000 : 10}
                         value={priceSlider}
                         onChange={(e) => setPriceSlider(Number(e.target.value))}
                         className="w-full accent-[#E11D48] cursor-pointer"

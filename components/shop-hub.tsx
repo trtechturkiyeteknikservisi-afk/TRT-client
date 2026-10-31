@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+
+import { isStorefrontProduct } from '@/lib/product-types';
 import axios from 'axios';
 import Image from 'next/image';
 import { motion } from 'framer-motion';
@@ -15,6 +17,7 @@ import { BrandIcon } from './brand-icons';
 import { useStore } from './store-context';
 import { useCurrency } from './currency-context';
 import { ProductCard } from './product-card';
+import { mapPricingProduct } from '@/lib/catalog-products';
 import { 
   STORE_CATEGORIES, 
   STORE_BRANDS, 
@@ -32,7 +35,7 @@ export function ShopHub({ initialCategory, initialBrand, initialSearch }: ShopHu
   const locale = useLocale();
   const router = useRouter();
   const { addToCart, toggleFavorite, isFavorite } = useStore();
-  const { formatPrice } = useCurrency();
+  const { formatPrice, convertPrice } = useCurrency();
 
   const [activeCategory, setActiveCategory] = useState<string>(initialCategory || 'all');
   const [activeBrand, setActiveBrand] = useState<string>(initialBrand || 'all');
@@ -72,32 +75,7 @@ export function ShopHub({ initialCategory, initialBrand, initialSearch }: ShopHu
         const res = await axios.get(`${API_URL}/pricing`);
         if (isMounted) {
           if (Array.isArray(res.data) && res.data.length > 0) {
-            const mapped: StoreProduct[] = res.data.map((item: any) => ({
-              id: `db-${item.id}`,
-              title_tr: item.service_name_tr || item.model_name,
-              title_en: item.service_name_en || item.model_name,
-              title_ar: item.service_name_ar || item.model_name,
-              brand: item.brand,
-              category: (item.device_type === 'phone' ? 'telefon' : (item.device_type || 'yedek_parca')) as any,
-              part_type: item.part_type || (item.service_slug?.includes('ekran') ? 'ekran' : item.service_slug?.includes('batarya') ? 'batarya' : item.service_slug?.includes('kamera') ? 'kamera' : 'diger'),
-              item_type: item.item_type || (item.category_name_tr?.includes('Yedek') || item.service_slug?.includes('ekran') || item.service_slug?.includes('batarya') ? 'yedek_parca' : 'cihaz'),
-              series: item.series,
-              model: item.model_name,
-              specs_tr: item.specs_tr || item.notes_tr || 'Orijinal ve Uyumlu Ürün',
-              specs_en: item.specs_en || item.notes_en || 'Original & Compatible',
-              specs_ar: item.specs_ar || item.notes_ar || 'منتج مضمون وعالي الجودة',
-              price: item.base_price,
-              max_price: item.max_price || 0,
-              quality: (item.quality_options?.[0]?.quality_tr?.includes('OEM') ? 'OEM' : item.quality_options?.[0]?.quality_tr?.includes('Muadil') ? 'Muadil' : 'Orijinal'),
-              show_badge: item.show_badge !== false && item.show_badge !== 0,
-              badge_text_tr: item.badge_text_tr,
-              badge_text_en: item.badge_text_en,
-              badge_text_ar: item.badge_text_ar,
-              badge: locale === 'ar' ? (item.badge_text_ar || 'أصلي') : locale === 'en' ? (item.badge_text_en || 'Original') : (item.badge_text_tr || 'Orijinal'),
-              in_stock: item.in_stock,
-              is_popular: item.is_popular,
-              image: item.image_url || '/images/spare-parts-screen.jpg'
-            }));
+            const mapped: StoreProduct[] = res.data.filter(isStorefrontProduct).map((item: any) => mapPricingProduct(item, locale));
             setLiveProducts(mapped);
           } else {
             setLiveProducts([]);
@@ -146,11 +124,11 @@ export function ShopHub({ initialCategory, initialBrand, initialSearch }: ShopHu
 
       return true;
     }).sort((a, b) => {
-      if (sortOrder === 'price-asc') return a.price - b.price;
-      if (sortOrder === 'price-desc') return b.price - a.price;
+      if (sortOrder === 'price-asc') return convertPrice(a.price, undefined, a.currency) - convertPrice(b.price, undefined, b.currency);
+      if (sortOrder === 'price-desc') return convertPrice(b.price, undefined, b.currency) - convertPrice(a.price, undefined, a.currency);
       return (b.is_popular ? 1 : 0) - (a.is_popular ? 1 : 0);
     });
-  }, [allAvailableProducts, activeCategory, activeBrand, selectedItemType, searchQuery, sortOrder]);
+  }, [allAvailableProducts, activeCategory, activeBrand, selectedItemType, searchQuery, sortOrder, convertPrice]);
 
   // Pagination Calculations
   const totalPages = Math.max(1, Math.ceil(filteredProducts.length / itemsPerPage));
@@ -234,7 +212,7 @@ export function ShopHub({ initialCategory, initialBrand, initialSearch }: ShopHu
             ))}
 
             <Link
-              href={getLocalizedPath('/tamir-fiyatlari', locale)}
+              href={getLocalizedPath('/urunler', locale)}
               className="text-xs font-black text-zinc-400 hover:text-white px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap"
             >
               {locale === 'ar' ? 'قائمة الأسعار' : 'Fiyat Listesi'}

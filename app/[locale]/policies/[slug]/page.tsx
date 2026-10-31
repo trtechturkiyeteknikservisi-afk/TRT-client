@@ -36,7 +36,7 @@ export async function generateMetadata({
 
   if (!VALID_SLUGS.includes(slug)) {
     return {
-      title: 'Policy | TRT',
+      title: 'Policy | TR TECH Teknik Servis',
       robots: {
         index: false,
         follow: false,
@@ -52,7 +52,7 @@ export async function generateMetadata({
   const title = t(slug as any) || t('title');
 
   return {
-    title: `${title} | TRT`,
+    title: `${title} | TR TECH Teknik Servis`,
     description: `Read TRT's ${title} document for important information regarding your rights and our services.`,
     keywords: `${slug} policy, TRT policy, legal, terms`,
 

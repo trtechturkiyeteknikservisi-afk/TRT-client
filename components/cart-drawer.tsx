@@ -28,7 +28,7 @@ export function CartDrawer() {
   } = useStore();
 
   const locale = useLocale();
-  const { formatPrice, currencySymbol } = useCurrency();
+  const { formatPrice, currencySymbol, currentCurrency } = useCurrency();
 
   const [checkoutForm, setCheckoutForm] = useState({
     fullName: '',
@@ -46,9 +46,9 @@ export function CartDrawer() {
     let text = `*TR TECH - Yeni Sipariş Talebi*%0A%0A`;
     cart.forEach((item, idx) => {
       text += `${idx + 1}. *${item.title}*${item.quality ? ` (${item.quality})` : ''}%0A`;
-      text += `   Adet: ${item.quantity} | Fiyat: ${formatPrice(item.price * item.quantity)}%0A`;
+      text += `   Adet: ${item.quantity} | Fiyat: ${formatPrice(item.price * item.quantity, undefined, undefined, item.currency)}%0A`;
     });
-    text += `%0A*Toplam Tutar:* ${formatPrice(cartTotal)}%0A`;
+    text += `%0A*Toplam Tutar:* ${formatPrice(cartTotal, undefined, undefined, currentCurrency)}%0A`;
     text += `*Kargo:* Ücretsiz%0A%0A`;
     text += `Merhaba, yukarıdaki ürünleri sipariş etmek istiyorum. Yardımcı olabilir misiniz?`;
 
@@ -183,7 +183,7 @@ export function CartDrawer() {
                           </p>
                         )}
                         <p className="text-xs font-extrabold text-white mt-1">
-                          {formatPrice(item.price)}
+                          {formatPrice(item.price, undefined, undefined, item.currency)}
                         </p>
                       </div>
 
@@ -225,7 +225,7 @@ export function CartDrawer() {
                   <div className="space-y-1.5 text-xs">
                     <div className="flex justify-between text-zinc-400">
                       <span>{locale === 'ar' ? 'المجموع الفرعي' : 'Ara Toplam'}</span>
-                      <span className="font-bold text-white">{formatPrice(cartTotal)}</span>
+                      <span className="font-bold text-white">{formatPrice(cartTotal, undefined, undefined, currentCurrency)}</span>
                     </div>
                     <div className="flex justify-between text-zinc-400">
                       <span>{locale === 'ar' ? 'الشحن' : 'Kargo'}</span>
@@ -235,7 +235,7 @@ export function CartDrawer() {
                     </div>
                     <div className="flex justify-between text-sm font-black pt-2 border-t border-zinc-800 text-white">
                       <span>{locale === 'ar' ? 'المبلغ الإجمالي' : 'Toplam Tutar'}</span>
-                      <span className="text-base text-[#E11D48]">{formatPrice(cartTotal)}</span>
+                      <span className="text-base text-[#E11D48]">{formatPrice(cartTotal, undefined, undefined, currentCurrency)}</span>
                     </div>
                   </div>
 
@@ -309,14 +309,14 @@ export function CartDrawer() {
                         {c.quantity}x {c.title}
                       </span>
                       <span className="font-extrabold text-white">
-                        {formatPrice(c.price * c.quantity)}
+                        {formatPrice(c.price * c.quantity, undefined, undefined, c.currency)}
                       </span>
                     </div>
                   ))}
                 </div>
                 <div className="pt-2 border-t border-zinc-800 flex justify-between text-sm font-black text-[#E11D48]">
                   <span>{locale === 'ar' ? 'الإجمالي المطلوب' : 'Toplam'}</span>
-                  <span>{formatPrice(cartTotal)}</span>
+                  <span>{formatPrice(cartTotal, undefined, undefined, currentCurrency)}</span>
                 </div>
               </div>
 

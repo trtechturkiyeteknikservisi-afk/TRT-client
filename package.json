@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test:catalog": "tsx --test tests/catalog-*.test.ts",
     "test:admin": "tsx --test tests/admin-permissions.test.ts",
+    "test:seo": "tsx --test tests/seo-*.test.ts",
     "generate-sitemap": "node scripts/generate-sitemap.js"
   },
   "dependencies": {

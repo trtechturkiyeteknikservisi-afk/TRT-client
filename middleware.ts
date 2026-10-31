@@ -1,3 +1,5 @@
+import { catalogUrl } from './lib/catalog-urls';
+import { getLocalizedUrl } from './lib/localized-routes';
 import { NextRequest, NextResponse } from 'next/server';
 import createMiddleware from 'next-intl/middleware';
 import { routing } from './i18n/routing';
@@ -7,6 +9,25 @@ const intlMiddleware = createMiddleware(routing);
 
 export default function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // Preserve existing shared brand URLs with one permanent redirect to the readable route.
+  let productPath = pathname;
+  try { productPath = decodeURIComponent(pathname); } catch {}
+  const productListing = /^\/(ar|tr|en)\/(?:urunler|products|المنتجات)\/?$/.exec(productPath);
+  const legacyBrand = request.nextUrl.searchParams.get('brand');
+  if (productListing && legacyBrand && legacyBrand !== 'all') {
+    const target = catalogUrl(productListing[1], request.nextUrl.searchParams);
+    if (target.split('?')[0] !== pathname) return NextResponse.redirect(new URL(target, request.url), 308);
+  }
+
+  // Historical catalog aliases now lead only to the physical-product storefront.
+  const legacyCatalog = /^\/(ar|tr|en)\/(?:tamir-fiyatlari|pricing|اسعار-الصيانة)(\/.*)?$/.exec(productPath);
+  if (legacyCatalog) {
+    const target = legacyCatalog[2]
+      ? `${getLocalizedUrl('/urunler', legacyCatalog[1])}${legacyCatalog[2]}${request.nextUrl.search}`
+      : catalogUrl(legacyCatalog[1], request.nextUrl.searchParams);
+    return NextResponse.redirect(new URL(target, request.url), 308);
+  }
 
   // 0. Detect and fix duplicated locale prefixes (e.g. /ar/ar, /ar/ar/, /ar/ar/services, /tr/tr/...)
   // Immediately redirect 301 to the cleaned single-locale URL to prevent 404s and fix SEO

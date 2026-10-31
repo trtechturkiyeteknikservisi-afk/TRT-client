@@ -10,7 +10,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
       const blog = await res.json();
       const cleanDescription = blog.content ? blog.content.replace(/<[^>]*>/g, '').substring(0, 150) + '...' : '';
       return {
-        title: `${blog.title} | TRT Teknik Servis`,
+        title: `${blog.title} | TR TECH Teknik Servis`,
         description: cleanDescription,
         keywords: `${blog.category || 'tamir'}, TRT blog, ${blog.title}`,
         alternates: {
@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   }
 
   return {
-    title: 'Blog | TRT',
+    title: 'Blog | TR TECH Teknik Servis',
   };
 }
 

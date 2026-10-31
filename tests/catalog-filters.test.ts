@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { StoreProduct } from '../lib/store-data';
 import { catalogFilterOptions, matchesBrand, matchesCategory, matchesModel, matchesPart } from '../lib/catalog-filters';
+import { mapPricingProduct } from '../lib/catalog-products';
 
 const products = [
   { id: '1', brand: 'Samsung', category: 'telefon', part_type: 'batarya', compatible_models: ['Galaxy A20'] },
@@ -36,4 +37,23 @@ test('clearing selections restores the category scope and supports thousands of 
   assert.equal(filters.models.length, 4);
   assert.ok(many.every(product => matchesPart(product, 'all') && matchesModel(product, 'all')));
   assert.equal(matchesCategory(products[4], 'telefon'), false);
+});
+
+test('reported phone screen bookmark excludes the iPhone battery, used phone and laptop screen', () => {
+  const fixtures = [
+    { id: 11, model_name: 'iPhone 11 ekran', device_type: 'phone', item_type: 'yedek_parca', part_type: 'ekran', catalog_part_type: 'ekran' },
+    { id: 12, model_name: 'iPhone 12 ekran', device_type: 'telefon', item_type: 'yedek_parca', part_type: 'ekran', catalog_part_type: 'ekran' },
+    { id: 14, model_name: 'iPhone 14 Pro Max Batarya', device_type: 'phone', item_type: 'yedek_parca', part_type: 'ekran', catalog_part_type: 'batarya' },
+    { id: 10, model_name: 'iPhone X ikinci el', device_type: 'phone', item_type: 'cihaz', part_type: 'ekran', catalog_part_type: '' },
+    { id: 20, model_name: 'Lenovo IdeaPad LCD ekran', device_type: 'computer', item_type: 'yedek_parca', part_type: 'ekran', catalog_part_type: 'ekran' },
+  ].map(item => mapPricingProduct({ ...item, brand: item.id === 20 ? 'Lenovo' : 'Apple' }, 'tr'));
+  const select = (category: string, part: string) => fixtures.filter(item => matchesCategory(item, category) && matchesPart(item, part)).map(item => item.id);
+  assert.deepEqual(select('telefon', 'ekran'), ['db-11', 'db-12']);
+  assert.deepEqual(select('phone', 'batarya'), ['db-14']);
+  assert.deepEqual(select('laptop', 'ekran'), ['db-20']);
+  assert.deepEqual(select('yedek_parca', 'all'), ['db-11', 'db-12', 'db-14', 'db-20']);
+  assert.equal(matchesCategory({ ...fixtures[3], category: 'yedek_parca' }, 'yedek_parca'), false,
+    'a full device must not enter spare parts even if its category was entered incorrectly');
+  assert.equal(matchesCategory({ ...fixtures[3], category: 'yedek_parca', item_type: 'servis' }, 'yedek_parca'), false);
+  assert.deepEqual(catalogFilterOptions(fixtures, 'telefon', 'ekran', 'all').parts.map(option => [option.id, option.count]), [['batarya', 1], ['ekran', 2]]);
 });
