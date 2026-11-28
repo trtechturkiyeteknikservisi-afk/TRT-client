@@ -131,10 +131,6 @@ export default async function RootLayout(props: {
           'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
           })(window,document,'script','dataLayer','GTM-MS3469XZ');`}
         </Script>
-        <noscript>
-          <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-MS3469XZ"
-            height="0" width="0" style={{ display: 'none', visibility: 'hidden' }} />
-        </noscript>
         <DeferredAnalytics />
         <script
           type="application/ld+json"
